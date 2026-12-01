@@ -40,6 +40,8 @@ return [
         'attendance_undone' => 'Quitó la asistencia',
         'rebalanced' => 'Cambió de aula por balanceo',
         'relocated' => 'Cambió de aula (su teacher ya no da esa hora)',
+        'makeup' => 'Reposición con el mismo teacher',
+        'slot_changed' => 'Cambió de hora',
     ],
 
     'moved' => [
@@ -166,6 +168,17 @@ return [
         'reason_for' => 'Motivo para :name',
         'club_note' => 'En un club solo se cambia el alumno.',
         'save' => 'Guardar cambios',
+        'slot' => 'Hora',
+        'slot_hint' => 'Cambia la práctica a otra hora de este día (conserva su actividad); el aula se asigna sola en la nueva hora.',
+    ],
+    'makeup' => [
+        'toggle' => 'Reponer con el mismo teacher (:teacher)',
+        'date' => 'Día de la reposición',
+        'hours' => 'Horas con lugar con :teacher',
+        'none' => ':teacher no tiene lugar ese día.',
+        'choose' => 'Elige la hora de la reposición.',
+        'of' => 'Reposición de la del :date, :hour',
+        'done' => 'Reservación cancelada y repuesta el :date a las :hour con :teacher.',
     ],
 
     'empty' => 'No hay reservaciones este día.',
@@ -246,7 +259,7 @@ return [
         'kind_slot_full' => ':kind: ya hay :max alumnos a esa hora (máximo :max).',
         'no_free_room' => 'No hay un aula libre a esa hora para la presentación 1 a 1.',
         'duplicate' => 'Ya tiene una reservación a esa hora.',
-        'daily_limit' => 'Llegó al límite de :hours prácticas por día (según su asistencia de los últimos 7 días). Los clubs no cuentan.',
+        'daily_limit' => 'Llegó al límite de :hours prácticas por día (según su asistencia de sus últimas 3 prácticas). Los clubs no cuentan.',
         'daily_limit_special' => 'Llegó a su máximo de :hours prácticas por día (caso especial del expediente).',
         'club_presentation_taken' => 'Ese club ya tiene una presentación (solo una por club).',
         'max_sessions' => 'Llegó al máximo de :max prácticas por día.',
@@ -260,6 +273,7 @@ return [
         'room' => 'Elige un aula activa.',
         'teacher' => 'Ese teacher no trabaja a esa hora.',
         'room_full' => 'El aula :room ya está llena a esa hora.',
+        'makeup_no_seat' => ':teacher no tiene lugar a esa hora para la reposición.',
     ],
     'blocked' => [
         'presentation_turn' => 'Le toca su presentación :practice',

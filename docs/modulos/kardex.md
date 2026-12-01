@@ -44,8 +44,9 @@ Decisiones del 18-nov-2026. Primer submódulo: **Calificaciones**.
 - En la Agenda, cada reservación calificable tiene el botón **"Calificaciones"** que abre esta misma ventana.
 - **Sin calificación**: motivo + comentario en la reservación (`bookings.ungraded_reason_id`, `ungraded_comment`);
   el Kardex no avanza y la práctica se vuelve a asignar.
-- **Fechas**: hoy o hasta **4 días antes** (`KardexService::DAYS_BACK`); un día anterior pide motivo y comentario
-  (`kardex_entries.late_reason_id`, `late_comment`). No se califica a futuro.
+- **Fechas**: hoy o hasta **4 días antes** (`KardexService::DAYS_BACK`); un día anterior pedía motivo y comentario
+  (`kardex_entries.late_reason_id`, `late_comment`); **deshabilitado por ahora** (1-dic-2026,
+  `KardexService::ASKS_LATE_REASON = false`): se califica sin pedirlos. No se califica a futuro.
 - **Corregir**: solo Coordinador académico y Administrador (cambiar la letra; quitar solo la **última** práctica
   calificada del alumno, para no romper el orden). Ellos pueden ir a días anteriores a los 4 para corregir.
 - Si el teacher califica más de lo reservado, las siguientes reservaciones del alumno (sin calificar) se recorren a

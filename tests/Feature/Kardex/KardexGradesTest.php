@@ -3,6 +3,7 @@
 namespace Tests\Feature\Kardex;
 
 use App\Actions\Agenda\AgendaService;
+use App\Actions\Kardex\KardexService;
 use App\Enums\BookingKind;
 use App\Enums\BookingStatus;
 use App\Enums\ClubModality;
@@ -232,19 +233,20 @@ class KardexGradesTest extends TestCase
         $this->assertSame($this->lessons[1]->id, $later->fresh()->lesson_id);
     }
 
-    public function test_grading_a_previous_day_needs_a_reason_and_a_comment_and_only_up_to_four_days(): void
+    public function test_grading_a_previous_day_needs_no_reason_for_now_and_only_up_to_four_days(): void
     {
         $student = Student::factory()->create(['school_id' => $this->school->id]);
         $yesterday = $this->booking($student, $this->melissa, 1, date: '2026-07-26');
         $this->booking($student, $this->melissa, 2, date: '2026-07-22');
         $this->actingAs($this->user(Role::RECEPTION));
 
-        $page = Livewire::test(GradesDay::class)->set('date', '2026-07-26')->assertSee($student->fullName())->assertSee(__('kardex.late_day'))
-            ->call('open', $yesterday->id)->set('grades', [(string) $this->grades['F']->id, '', ''])->call('save')
-            ->assertHasErrors(['lateReasonId', 'lateComment']);
-        $page->set('lateReasonId', $this->reasons['Junta academica']->id)->set('lateComment', 'El teacher no alcanzó a capturar')->call('save')->assertHasNoErrors();
+        // Por ahora (KardexService::ASKS_LATE_REASON) no se piden motivo ni comentario: la ventana no los muestra y se guarda.
+        $this->assertFalse(KardexService::ASKS_LATE_REASON);
+        Livewire::test(GradesDay::class)->set('date', '2026-07-26')->assertSee($student->fullName())->assertSee(__('kardex.late_day'))
+            ->call('open', $yesterday->id)->assertDontSee(__('kardex.late_hint'))
+            ->set('grades', [(string) $this->grades['F']->id, '', ''])->call('save')->assertHasNoErrors();
         $entry = KardexEntry::sole();
-        $this->assertSame([$this->reasons['Junta academica']->id, 'El teacher no alcanzó a capturar', '2026-07-26'], [$entry->late_reason_id, $entry->late_comment, $entry->session_date->toDateString()]);
+        $this->assertSame([null, null, '2026-07-26'], [$entry->late_reason_id, $entry->late_comment, $entry->session_date->toDateString()]);
 
         // Más de 4 días atrás o en el futuro no se puede elegir (recepción).
         Livewire::test(GradesDay::class)->set('date', '2026-07-22')->assertSet('date', self::TODAY)

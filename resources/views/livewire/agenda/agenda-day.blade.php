@@ -335,7 +335,12 @@
                 </div>
                 @endcan
 
+                {{-- Cambio de horario: otra hora del mismo día (práctica); el aula se asigna sola en la nueva hora. --}}
                 @if ($editable && $editActivity === '')
+                    <x-ui.select name="editSlotId" :label="__('agenda.edit.slot')" :options="$daySlots" :hint="__('agenda.edit.slot_hint')" wire:model.live="editSlotId" />
+                @endif
+
+                @if ($editable && $editActivity === '' && (int) $editSlotId === $edit['booking']->schedule_slot_id)
                     <x-ui.select name="editRoomId" :label="__('agenda.edit.room')" :options="$edit['rooms']" :hint="__('agenda.edit.room_hint')"
                                  :placeholder="$edit['booking']->is_waitlist || ! isset($edit['choices'][$edit['booking']->classroom_id]) ? __('agenda.edit.room_placeholder') : null" wire:model.live="editRoomId" required />
                     @php($chosen = $edit['choices'][$editRoomId] ?? null)
@@ -409,6 +414,34 @@
         <x-ui.modal wire:model="cancellingId" :title="__('agenda.form.cancel_title')">
             <x-ui.select name="reasonId" :label="__('agenda.form.reason')" :options="$reasonOptions" :placeholder="__('students.select')" wire:model="reasonId" required />
             <p class="-mt-2 text-xs text-ink-500">{{ __('agenda.form.reason_hint') }}</p>
+            {{-- Reponer con el mismo teacher: día y hora con lugar en su aula. --}}
+            @if ($makeupData['booking'])
+                @php($makeupTeacher = (string) $makeupData['booking']->teacher?->panelName())
+                <x-ui.toggle name="makeup" :label="__('agenda.makeup.toggle', ['teacher' => $makeupTeacher])" wire:model.live="makeup" />
+                @if ($makeup)
+                    <x-ui.input name="makeupDate" type="date" :label="__('agenda.makeup.date')" wire:model.live="makeupDate" min="{{ $makeupData['min'] }}" />
+                    <div class="flex flex-col gap-2">
+                        <span class="text-sm font-semibold text-ink-700">{{ __('agenda.makeup.hours', ['teacher' => $makeupTeacher]) }}</span>
+                        @if ($makeupData['hours'] === [])
+                            <p class="text-sm text-ink-500">{{ __('agenda.makeup.none', ['teacher' => $makeupTeacher]) }}</p>
+                        @else
+                            <div class="flex flex-wrap gap-2">
+                                @foreach ($makeupData['hours'] as $hour)
+                                    @php($picked = $makeupSlotId === $hour['slot']->id)
+                                    <button type="button" wire:key="makeup-{{ $hour['slot']->id }}" wire:click="$set('makeupSlotId', {{ $hour['slot']->id }})" aria-pressed="{{ $picked ? 'true' : 'false' }}"
+                                            @class(['rounded-lg border-[1.5px] px-3 py-2 text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-200',
+                                                'border-primary-500 bg-primary-50 text-primary-700' => $picked, 'border-line-strong bg-white text-ink-700 hover:bg-surface' => ! $picked])>
+                                        {{ $hour['slot']->range() }} <span class="ml-1 text-xs font-normal text-ink-500">{{ trans_choice('agenda.seats', $hour['free']) }}</span>
+                                    </button>
+                                @endforeach
+                            </div>
+                        @endif
+                        @error('makeupSlotId')
+                            <p class="flex items-start gap-1.5 text-[13px] font-medium text-danger-700"><x-ui.icon name="alert" class="mt-px size-4" />{{ $message }}</p>
+                        @enderror
+                    </div>
+                @endif
+            @endif
             <x-slot:footer>
                 <x-ui.button variant="ghost" x-on:click="open = null">{{ __('agenda.actions.close') }}</x-ui.button>
                 <x-ui.button variant="danger" wire:click="cancel">{{ __('agenda.actions.confirm_cancel') }}</x-ui.button>

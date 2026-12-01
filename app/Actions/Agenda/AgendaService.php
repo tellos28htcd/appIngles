@@ -68,7 +68,10 @@ final class AgendaService
 
     public const LOW_ATTENDANCE_HOURS = 1;
 
-    public const ATTENDANCE_THRESHOLD = 0.8;
+    public const ATTENDANCE_THRESHOLD = 0.6;
+
+    /** Prácticas que se revisan para la asistencia (las últimas, con asistencia o falta registrada). */
+    public const ATTENDANCE_SESSIONS = 3;
 
     /** Minutos después del inicio de la hora en que recepción todavía puede agendar. */
     public const RECEPTION_TOLERANCE_MINUTES = 10;
@@ -129,11 +132,19 @@ final class AgendaService
 
     // ── Límites del alumno ────────────────────────────────────────
 
-    /** Asistencia de los últimos 7 días (asistió ÷ asistió + faltó); null sin historial. */
+    /**
+     * Asistencia de sus últimas 3 prácticas antes de hoy con asistencia o falta registrada (asistió ÷ asistió + faltó):
+     * "Asistió" o cancelada con un motivo que cuenta como asistencia o como falta; las cancelaciones con aviso (no
+     * cuentan) y las que no se marcaron no entran. null sin historial.
+     */
     public function attendanceIndex(Student $student, CarbonInterface $today): ?float
     {
         $bookings = Booking::withoutGlobalScope('school')->where('student_id', $student->id)->where('is_waitlist', false)
-            ->whereBetween('date', [$today->copy()->subDays(7)->toDateString(), $today->copy()->subDay()->toDateString()])->with('cancellationReason')->get();
+            ->where('kind', BookingKind::Session)->whereDate('date', '<', $today->toDateString())
+            ->where(fn ($query) => $query->where('status', BookingStatus::Attended)
+                ->orWhereHas('cancellationReason', fn ($reason) => $reason->where('attendance', '!=', AttendanceEffect::None)))
+            ->with(['cancellationReason', 'slot'])->get()
+            ->sortByDesc(fn (Booking $booking) => $booking->date->toDateString().' '.$booking->slot?->starts_at)->take(self::ATTENDANCE_SESSIONS);
 
         $attended = $bookings->filter(fn (Booking $booking) => $booking->status === BookingStatus::Attended || $booking->cancellationReason?->attendance?->attendance() === true)->count();
         $absent = $bookings->filter(fn (Booking $booking) => $booking->cancellationReason?->attendance?->attendance() === false)->count();
@@ -142,8 +153,8 @@ final class AgendaService
     }
 
     /**
-     * Prácticas que puede reservar por día: su caso especial (expediente) si lo tiene; si no, según su
-     * asistencia (nuevo o ≥ 0.8: 2; menos: 1).
+     * Prácticas que puede reservar por día: su caso especial (expediente) si lo tiene; si no, según la asistencia de
+     * sus últimas 3 prácticas (60% o menos —asistió a 1 o a ninguna—: 1; más, o sin historial: 2).
      */
     public function dailyLimit(Student $student, CarbonInterface $today): int
     {
@@ -153,7 +164,7 @@ final class AgendaService
 
         $index = $this->attendanceIndex($student, $today);
 
-        return $index === null || $index >= self::ATTENDANCE_THRESHOLD ? self::FULL_ATTENDANCE_HOURS : self::LOW_ATTENDANCE_HOURS;
+        return $index === null || $index > self::ATTENDANCE_THRESHOLD ? self::FULL_ATTENDANCE_HOURS : self::LOW_ATTENDANCE_HOURS;
     }
 
     // ── Lugares ───────────────────────────────────────────────────
@@ -390,7 +401,8 @@ final class AgendaService
             'only' => $booking->kind->ownsRoom() ? $booking->kind->value : null,
             'only_capacity' => $booking->kind->roomCapacity($school),
             'online' => $booking->modality === ClubModality::Online,
-            'movable' => $booking->status === BookingStatus::Booked,
+            // Una reposición con el mismo teacher no se mueve en el balanceo.
+            'movable' => $booking->status === BookingStatus::Booked && ! $booking->keeps_teacher,
             'excluded' => $excluded,
         ];
     }
@@ -417,7 +429,7 @@ final class AgendaService
      * Acomoda una práctica en el aula de menor carga que la acepta: primero las físicas (en línea = híbrida);
      * en línea, si están llenas, un aula virtual. Sin lugar, a la lista de espera si se permite.
      */
-    private function placeSession(School $school, Booking $booking, CarbonInterface $date, ScheduleSlot $slot, bool $allowWaitlist = true): bool
+    private function placeSession(School $school, Booking $booking, CarbonInterface $date, ScheduleSlot $slot, bool $allowWaitlist = true, ?int $onlyTeacherId = null): bool
     {
         // Sin lugar, una nueva o de la lista de espera: se reacomoda la hora (juntar a los de línea en una sola
         // híbrida libera cupo presencial) y se intenta otra vez.
@@ -428,7 +440,7 @@ final class AgendaService
             $item = $this->itemFor($school, $booking, $this->excludedTeacherIds($booking->student_id));
 
             foreach ($booking->modality === ClubModality::Online ? ['physical', 'virtual'] : ['physical'] as $group) {
-                $rooms = array_filter($state['rooms'], fn (array $room) => $room['group'] === $group);
+                $rooms = array_filter($state['rooms'], fn (array $room) => $room['group'] === $group && ($onlyTeacherId === null || $room['teacher_id'] === $onlyTeacherId));
                 $key = RoomBalancer::bestRoom($rooms, $state['items'], $item);
 
                 if ($key !== null) {
@@ -443,7 +455,7 @@ final class AgendaService
         } while ($again);
 
         $cells = $this->sessionCells($school, $date, $slot);
-        $waits = $booking->modality === ClubModality::InPerson && $this->waitlistAllowed($school, $cells);
+        $waits = $onlyTeacherId === null && $booking->modality === ClubModality::InPerson && $this->waitlistAllowed($school, $cells);
 
         if (! $allowWaitlist || ! $waits) {
             return false;
@@ -803,7 +815,7 @@ final class AgendaService
 
     /** Reserva una hora para el alumno (lo hace él mismo o recepción). */
     public function book(School $school, Student $student, CarbonImmutable $date, ScheduleSlot $slot, BookingKind $kind, ClubModality $modality,
-        ?int $clubSessionId, ?User $user, bool $byReception, bool $duringClass = false): Booking
+        ?int $clubSessionId, ?User $user, bool $byReception, bool $duringClass = false, ?int $teacherId = null): Booking
     {
         $fail = fn (string $key, array $replace = []) => throw ValidationException::withMessages(['booking' => __("agenda.validation.$key", $replace)]);
         $timezone = $school->timezone ?: config('appingles.timezone');
@@ -834,7 +846,7 @@ final class AgendaService
             $fail('in_person_only', ['kind' => $kind->label()]);
         }
 
-        return DB::transaction(function () use ($school, $student, $date, $slot, $kind, $modality, $clubSessionId, $user, $byReception, $fail, $today): Booking {
+        return DB::transaction(function () use ($school, $student, $date, $slot, $kind, $modality, $clubSessionId, $user, $byReception, $fail, $today, $teacherId): Booking {
             // Bloquea las reservaciones del alumno ese día para no duplicar ni pasar los límites con dos clics.
             $day = Booking::withoutGlobalScope('school')->where('student_id', $student->id)->whereDate('date', $date->toDateString())->active()->lockForUpdate()->get();
 
@@ -852,9 +864,10 @@ final class AgendaService
             $booking = new Booking([
                 'school_id' => $school->id, 'student_id' => $student->id, 'date' => $date->toDateString(), 'schedule_slot_id' => $slot->id,
                 'kind' => $kind, 'modality' => $modality, 'status' => BookingStatus::Booked, 'booked_by_reception' => $byReception, 'user_id' => $user?->id,
+                'keeps_teacher' => $teacherId !== null,
             ]);
 
-            $this->place($school, $student, $date, $slot, $kind, $modality, $clubSessionId, $booking, $fail);
+            $this->place($school, $student, $date, $slot, $kind, $modality, $clubSessionId, $booking, $fail, $teacherId);
 
             $booking->save();
 
@@ -873,7 +886,7 @@ final class AgendaService
      * presencial (aula al azar o lista de espera) o en línea (aula virtual o híbrida).
      */
     private function place(School $school, Student $student, CarbonImmutable $date, ScheduleSlot $slot, BookingKind $kind, ClubModality $modality,
-        ?int $clubSessionId, Booking $booking, Closure $fail): void
+        ?int $clubSessionId, Booking $booking, Closure $fail, ?int $teacherId = null): void
     {
         $path = new ProgressPath($school);
 
@@ -905,7 +918,9 @@ final class AgendaService
             $booking->fill(['book_id' => $step['book_id'], 'lesson_id' => $step['lesson_id'], 'activity_number' => $step['activity_number']]);
 
             $booking->student_id ??= $student->id;
-            $this->placeSession($school, $booking, $date, $slot) || $fail('full');
+            // Reposición con el mismo teacher: solo en su aula a esa hora.
+            $this->placeSession($school, $booking, $date, $slot, onlyTeacherId: $teacherId) || $fail($teacherId !== null ? 'makeup_no_seat' : 'full', [
+                'teacher' => (string) Teacher::withoutGlobalScope('school')->find($teacherId)?->panelName()]);
         }
     }
 
@@ -1165,6 +1180,104 @@ final class AgendaService
             $this->fillFromWaitlist($school, $booking->date, $booking->slot, $user);
             $booking->unsetRelation('classroom')->unsetRelation('clubSession')->unsetRelation('book')->unsetRelation('lesson');
             $this->log($booking, 'activity_changed', mb_substr($before.' → '.$booking->kind->label().' '.$booking->activityLabel().' · '.$booking->placeLabel(), 0, 255), $user);
+
+            return $booking;
+        });
+    }
+
+    /**
+     * Horas de un día en que el alumno puede reponer su práctica con ese teacher (su aula a esa hora tiene lugar para él,
+     * en la misma modalidad), sin las que ya pasaron ni las que ya tiene reservadas.
+     *
+     * @return list<array{slot: ScheduleSlot, free: int}>
+     */
+    public function makeupHours(School $school, Student $student, int $teacherId, ClubModality $modality, CarbonImmutable $date, bool $duringClass = false): array
+    {
+        if (! $this->planner->isGenerated($school, $date->startOfWeek(CarbonInterface::MONDAY))) {
+            return [];
+        }
+
+        $taken = Booking::withoutGlobalScope('school')->where('student_id', $student->id)->whereDate('date', $date->toDateString())->active()->pluck('schedule_slot_id')->all();
+        $excluded = $this->excludedTeacherIds($student->id);
+        $hours = [];
+
+        foreach ($this->planner->slots($school) as $slot) {
+            if (in_array($slot->id, $taken, true) || ! $this->isFuture($school, $date, $slot, byReception: true, duringClass: $duringClass)) {
+                continue;
+            }
+
+            $state = $this->hourState($school, $date, $slot);
+            $probe = new Booking(['school_id' => $school->id, 'student_id' => $student->id, 'kind' => BookingKind::Session, 'modality' => $modality, 'status' => BookingStatus::Booked]);
+            $item = $this->itemFor($school, $probe, $excluded);
+            $free = collect($state['rooms'])->filter(fn (array $room) => $room['teacher_id'] === $teacherId && ($modality === ClubModality::Online || $room['group'] === 'physical'))
+                ->sum(fn (array $room, string $key) => RoomBalancer::seatsFor($room, RoomBalancer::itemsIn($state['items'], $key), $item));
+
+            if ($free > 0) {
+                $hours[] = ['slot' => $slot, 'free' => (int) $free];
+            }
+        }
+
+        return $hours;
+    }
+
+    /**
+     * El alumno cancela y se repone: se cancela con su motivo y se agenda la reposición con el mismo teacher en el día y
+     * la hora elegidos (misma modalidad; no la mueve el balanceo). Si no se puede reponer, no se cancela nada.
+     */
+    public function cancelWithMakeup(Booking $booking, ?CancellationReason $reason, CarbonImmutable $date, ScheduleSlot $slot, ?User $user, bool $duringClass = false): Booking
+    {
+        abort_unless($booking->status === BookingStatus::Booked && $booking->kind === BookingKind::Session && $booking->teacher_id !== null && ! $booking->is_waitlist, 422);
+
+        return DB::transaction(function () use ($booking, $reason, $date, $slot, $user, $duringClass): Booking {
+            $this->cancel($booking, $reason, $user);
+            $student = Student::withoutGlobalScope('school')->findOrFail($booking->student_id);
+            $makeup = $this->book(School::findOrFail($booking->school_id), $student, $date, $slot, BookingKind::Session, $booking->modality, null, $user,
+                byReception: true, duringClass: $duringClass, teacherId: $booking->teacher_id);
+            $this->log($makeup, 'makeup', mb_substr(__('agenda.makeup.of', ['date' => $booking->date->translatedFormat('j M'), 'hour' => $booking->slot?->range()]), 0, 255), $user);
+
+            return $makeup;
+        });
+    }
+
+    /**
+     * Recepción cambia la práctica a otra hora del mismo día: conserva su actividad y su modalidad; se acomoda en un
+     * aula con lugar (o la lista de espera) y su lugar anterior queda libre (pasa el de la lista de espera).
+     */
+    public function changeSlot(Booking $booking, ScheduleSlot $slot, ?User $user, bool $duringClass = false): Booking
+    {
+        abort_unless($booking->canBeChanged() && $booking->kind === BookingKind::Session, 422);
+        $fail = fn (string $key, array $replace = []) => throw ValidationException::withMessages(['booking' => __("agenda.validation.$key", $replace)]);
+        $school = School::findOrFail($booking->school_id);
+        $date = CarbonImmutable::parse($booking->date->toDateString());
+
+        if ($slot->id === $booking->schedule_slot_id) {
+            return $booking;
+        }
+        abort_unless($slot->school_id === $school->id, 404);
+        $this->isFuture($school, $date, $slot, byReception: true, duringClass: $duringClass) || $fail('past');
+
+        return DB::transaction(function () use ($booking, $slot, $user, $fail, $school, $date): Booking {
+            $duplicate = Booking::withoutGlobalScope('school')->where('student_id', $booking->student_id)->whereDate('date', $date->toDateString())
+                ->where('schedule_slot_id', $slot->id)->active()->whereKeyNot($booking->id)->lockForUpdate()->exists();
+            $duplicate && $fail('duplicate');
+
+            $before = $booking->loadMissing('slot')->slot;
+            $wasPlaced = ! $booking->is_waitlist;
+            // Libera su lugar mientras se acomoda en la otra hora (si no hay lugar, la transacción lo deja como estaba).
+            $booking->update(['status' => BookingStatus::Cancelled]);
+            $booking->fill(['status' => BookingStatus::Booked, 'schedule_slot_id' => $slot->id, 'teacher_availability_id' => null, 'teacher_id' => null,
+                'classroom_id' => null, 'virtual_room' => null, 'is_waitlist' => false, 'keeps_teacher' => false]);
+            $booking->setRelation('slot', $slot);
+            $this->placeSession($school, $booking, $date, $slot) || $fail('full');
+            $booking->save();
+
+            $booking->is_waitlist || $this->rebalance($school, $date, $slot, $user, quiet: [$booking->id]) > 0 && $booking->refresh();
+            if ($wasPlaced && $before) {
+                $this->rebalance($school, $date, $before, $user);
+                $this->fillFromWaitlist($school, $date, $before, $user);
+            }
+            $booking->unsetRelation('classroom');
+            $this->log($booking, 'slot_changed', mb_substr($before?->range().' → '.$slot->range().' · '.$booking->placeLabel(), 0, 255), $user);
 
             return $booking;
         });

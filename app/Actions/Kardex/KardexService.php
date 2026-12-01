@@ -35,8 +35,14 @@ final class KardexService
     /** Prácticas que se muestran para calificar en cada reservación. */
     public const STEPS_SHOWN = 3;
 
-    /** Días anteriores en que todavía se puede calificar (con motivo). */
+    /** Días anteriores en que todavía se puede calificar. */
     public const DAYS_BACK = 4;
+
+    /**
+     * ¿Calificar días después pide motivo y comentario? Deshabilitado por ahora (1-dic-2026): se califica igual, hasta
+     * DAYS_BACK días atrás, sin motivo ni comentario. Con true vuelve a pedirlos.
+     */
+    public const ASKS_LATE_REASON = false;
 
     /** Valor de la calificación de una presentación que se deja pendiente. */
     public const PENDING = 'pending';
@@ -150,7 +156,7 @@ final class KardexService
     /** @return array{0: ?int, 1: ?string} */
     private function lateReason(Booking $booking, CarbonInterface $today, ?int $reasonId, ?string $comment, ?User $actor = null): array
     {
-        if (! $this->isLate($booking, $today)) {
+        if (! self::ASKS_LATE_REASON || ! $this->isLate($booking, $today)) {
             return [null, null];
         }
 

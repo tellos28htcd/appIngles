@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'school_id', 'student_id', 'date', 'schedule_slot_id', 'kind', 'modality', 'teacher_availability_id', 'club_session_id',
-    'teacher_id', 'classroom_id', 'virtual_room', 'is_waitlist', 'status', 'cancellation_reason_id', 'cancelled_at', 'ungraded_reason_id', 'ungraded_comment',
+    'teacher_id', 'classroom_id', 'virtual_room', 'is_waitlist', 'keeps_teacher', 'status', 'cancellation_reason_id', 'cancelled_at', 'ungraded_reason_id', 'ungraded_comment',
     'book_id', 'lesson_id', 'activity_number', 'booked_by_reception', 'user_id',
 ])]
 class Booking extends Model
@@ -35,6 +35,7 @@ class Booking extends Model
             'status' => BookingStatus::class,
             'cancelled_at' => 'datetime',
             'is_waitlist' => 'boolean',
+            'keeps_teacher' => 'boolean',
             'booked_by_reception' => 'boolean',
             'virtual_room' => 'integer',
             'activity_number' => 'integer',

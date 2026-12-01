@@ -431,13 +431,23 @@ class AgendaTest extends TestCase
         $this->assertSame($this->firstLesson->id, Booking::first()->lesson_id);
     }
 
-    public function test_low_attendance_in_the_last_week_limits_the_student_to_one_hour_a_day(): void
+    public function test_low_attendance_in_the_last_three_practices_limits_the_student_to_one_hour_a_day(): void
     {
         $this->actingAs($this->user(Role::RECEPTION));
         $student = $this->student();
         $slot = $this->slots[9]->id;
+        $agenda = app(AgendaService::class);
+        $today = CarbonImmutable::parse('2026-07-26');
 
-        // 1 asistencia y 2 faltas en los últimos 7 días: índice 0.33 → 1 hora por día.
+        // Asistió a 2 de sus últimas 3 (67%): 2 horas. Lo de antes de esas 3 no cuenta; una cancelación con aviso tampoco.
+        foreach (['2026-07-01' => 'no_show', '2026-07-02' => 'no_show', '2026-07-03' => 'attended', '2026-07-06' => 'attended', '2026-07-07' => 'notice', '2026-07-08' => 'no_show'] as $date => $result) {
+            Booking::create(['school_id' => $this->school->id, 'student_id' => $student->id, 'date' => $date, 'schedule_slot_id' => $slot,
+                'kind' => 'session', 'modality' => 'in_person', 'status' => $result === 'attended' ? BookingStatus::Attended : BookingStatus::Cancelled,
+                'cancellation_reason_id' => $result === 'attended' ? null : $this->reasons[$result]->id]);
+        }
+        $this->assertSame(2, $agenda->dailyLimit($student, $today));
+
+        // 1 asistencia y 2 faltas en sus últimas 3 (33%, 60% o menos): 1 hora por día.
         foreach (['2026-07-20' => 'attended', '2026-07-21' => 'no_show', '2026-07-22' => 'no_show'] as $date => $result) {
             Booking::create(['school_id' => $this->school->id, 'student_id' => $student->id, 'date' => $date, 'schedule_slot_id' => $slot,
                 'kind' => 'session', 'modality' => 'in_person',
@@ -1114,6 +1124,70 @@ class AgendaTest extends TestCase
 
         // Ya en su aula nueva, "Cambiar" muestra su aula actual elegida.
         Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $booking->id)->assertSet('editRoomId', $booking->classroom_id);
+    }
+
+    public function test_a_cancelled_practice_is_made_up_with_the_same_teacher_and_the_balancer_keeps_it_there(): void
+    {
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student();
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        $booking = Booking::sole();
+        $teacher = $booking->teacher_id;
+
+        // Al cancelar se elige reponer: horas con lugar con ese teacher ese día (las 10; las 9 ya las tiene).
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('confirmCancel', $booking->id)
+            ->assertSee(__('agenda.makeup.toggle', ['teacher' => Teacher::find($teacher)->panelName()]))
+            ->set('makeup', true)->set('makeupDate', self::MONDAY);
+        $this->assertSame([$this->slots[10]->id], collect($page->viewData('makeupData')['hours'])->pluck('slot.id')->all());
+
+        // Sin hora no se cancela; con hora, se cancela y se repone con el mismo teacher.
+        $page->call('cancel')->assertHasErrors('makeupSlotId');
+        $this->assertSame(BookingStatus::Booked, $booking->refresh()->status);
+        $page->set('makeupSlotId', $this->slots[10]->id)->call('cancel')->assertDispatched('toast', type: 'success');
+        $this->assertSame(BookingStatus::Cancelled, $booking->refresh()->status);
+        $makeup = Booking::where('student_id', $ana->id)->active()->sole();
+        $this->assertSame([$this->slots[10]->id, $teacher, true], [$makeup->schedule_slot_id, $makeup->teacher_id, $makeup->keeps_teacher]);
+        $this->assertSame(['booked', 'makeup'], $makeup->events()->pluck('event')->all());
+
+        // Llegan más alumnos a esa hora: el balanceo no la mueve de su teacher.
+        foreach (range(1, 2) as $i) {
+            $this->receptionBooks($this->student(), 10)->assertDispatched('toast', type: 'success');
+        }
+        $this->assertSame($teacher, $makeup->refresh()->teacher_id);
+
+        // Con su teacher lleno a esa hora (cupo 2), no hay hora para reponer con él y no se cancela nada.
+        $cell = TeacherAvailability::where('teacher_id', $teacher)->where('schedule_slot_id', $this->slots[10]->id)->sole();
+        Booking::where('schedule_slot_id', $this->slots[10]->id)->whereKeyNot($makeup->id)->update(['teacher_availability_id' => $cell->id, 'teacher_id' => $teacher, 'classroom_id' => $cell->classroom_id]);
+        $sofia = $this->student();
+        $this->receptionBooks($sofia, 9)->assertDispatched('toast', type: 'success');
+        $hers = Booking::where('student_id', $sofia->id)->sole();
+        $hers->update(['teacher_availability_id' => TeacherAvailability::where('teacher_id', $teacher)->where('schedule_slot_id', $this->slots[9]->id)->value('id'), 'teacher_id' => $teacher]);
+        $this->assertSame([], app(AgendaService::class)->makeupHours($this->school, $sofia, $teacher, ClubModality::InPerson, CarbonImmutable::parse(self::MONDAY)));
+        $this->assertThrows(fn () => app(AgendaService::class)->cancelWithMakeup($hers->refresh(), $this->reasons['notice'], CarbonImmutable::parse(self::MONDAY), $this->slots[10], null),
+            ValidationException::class, __('agenda.validation.makeup_no_seat', ['teacher' => Teacher::find($teacher)->panelName()]));
+        $this->assertSame(BookingStatus::Booked, $hers->refresh()->status);
+    }
+
+    public function test_reception_moves_a_practice_to_another_hour_of_the_same_day(): void
+    {
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student();
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        $booking = Booking::with(['book', 'lesson'])->sole();
+        $activity = $booking->activityLabel();
+
+        // En "Cambiar" se elige otra hora: conserva su actividad y se acomoda en un aula de esa hora.
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $booking->id)->assertSet('editSlotId', $this->slots[9]->id)
+            ->set('editSlotId', $this->slots[10]->id)->call('saveChange')->assertDispatched('toast', type: 'success');
+        $booking = Booking::with(['book', 'lesson'])->find($booking->id);
+        $this->assertSame([$this->slots[10]->id, $activity, BookingStatus::Booked], [$booking->schedule_slot_id, $booking->activityLabel(), $booking->status]);
+        $this->assertNotNull($booking->classroom_id);
+        $this->assertSame(['booked', 'slot_changed'], $booking->events()->pluck('event')->all());
+
+        // A una hora que ya tiene, no.
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $booking->id)
+            ->set('editSlotId', $this->slots[9]->id)->call('saveChange')->assertDispatched('toast', type: 'error', message: __('agenda.validation.duplicate'));
     }
 
     public function test_the_room_selector_starts_empty_when_the_current_room_is_no_longer_an_option(): void

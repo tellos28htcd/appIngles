@@ -192,8 +192,8 @@
                         <p class="flex items-start gap-1.5 text-[13px] font-medium text-danger-700"><x-ui.icon name="alert" class="mt-px size-4" />{{ $message }}</p>
                     @enderror
 
-                    @if ($grading['late'])
-                        {{-- Calificada días después: motivo y comentario. --}}
+                    @if ($grading['late'] && \App\Actions\Kardex\KardexService::ASKS_LATE_REASON)
+                        {{-- Calificada días después: motivo y comentario (deshabilitado por ahora: KardexService::ASKS_LATE_REASON). --}}
                         <div class="flex flex-col gap-3 rounded-lg bg-warning-50 p-3">
                             <p class="text-sm font-semibold text-warning-700">{{ __('kardex.late_hint') }}</p>
                             <x-ui.select name="lateReasonId" :label="__('kardex.reason')" :options="$reasonOptions" :placeholder="__('kardex.choose_reason')" wire:model="lateReasonId" />

@@ -76,9 +76,9 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
 - **Por día:**
   - No se permiten dos reservaciones a la misma hora.
   - Se respetan el máximo de prácticas y el máximo de clubs por día de Mi Instituto.
-  - **Horas por día según la asistencia de los últimos 7 días** (asistió ÷ (asistió + faltó)):
-    - Índice ≥ 0.8, o alumno sin historial: 2 horas.
-    - Índice menor: 1 hora.
+  - **Horas por día según la asistencia de sus últimas 3 prácticas** (1-dic-2026; antes, últimos 7 días con 0.8): asistió ÷ (asistió + faltó), contando solo prácticas con "Asistió" o canceladas con un motivo que cuenta como asistencia o falta (las cancelaciones con aviso y las no marcadas no entran):
+    - 60% o menos (asistió a 1 o a ninguna de las 3): 1 hora.
+    - Más (2 o 3 de 3), o alumno sin historial: 2 horas.
     - Solo cuentan las prácticas (práctica, mentoría, entrega de material y presentación 1 a 1); **los clubs no cuentan** (su único tope es el máximo de clubs por día de Mi Instituto, si se llena).
   - **Caso especial** (expediente, 25-nov-2026): "Máximo de horas de práctica" por día (1–12; lo captura quien edita el expediente). Si tiene número, reemplaza la regla de 2/1 horas y el máximo de Mi Instituto; en "Nueva reservación" se eligen a la vez hasta ese número.
 - **Presentaciones de la ruta** (25-nov-2026): ver docs/modulos/kardex.md. Cuando la siguiente actividad es presentación, la práctica sale deshabilitada ("Le toca su presentación …") y se agenda como Presentación (1 a 1 presencial o en línea, o en el club de la hora), que lleva esa actividad. En "Nueva reservación" Recepción puede **"Dejar pendiente y continuar"**. El alumno ve el aviso en Agendar y en Mi avance.
@@ -129,6 +129,8 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
 - **Teachers excluidos:** las prácticas no se acomodan con los teachers que el alumno excluyó en su expediente (hasta 3); ver docs/modulos/alumnos.md.
 - **Coordinador ocupado:** a la fecha y hora de **cualquier** actividad de Horas Coordinador (evaluación de club o de sesión, carpetas, juntas…; 1-dic-2026), los teachers con cargo de Coordinador académico no reciben alumnos: sus lugares no cuentan en el calendario, ni al reservar, ni para aula virtual o híbrida, ni en "Cambiar". En la actividad de coordinación (sin teacher) se ve el nombre del coordinador.
 - **Reacomodo al cambiar el panel** (1-dic-2026): al guardar o quitar una incidencia del teacher, programar Horas Coordinador o un club, o cambiar el aula de una hora en el panel, las reservaciones de una hora que el teacher ya no da pasan solas a otra aula con lugar a esa hora (o a la lista de espera), con aviso al alumno y evento "Cambió de aula (su teacher ya no da esa hora)"; si solo cambió el aula, la reservación la sigue. Solo horas que no han terminado.
+- **Reponer con el mismo teacher** (1-dic-2026): al cancelar una práctica (Recepción), "Reponer con el mismo teacher" muestra las horas con lugar con ese teacher el día elegido (misma modalidad). Se cancela con su motivo y se agenda la reposición con ese teacher (`bookings.keeps_teacher`: el balanceo no la mueve; evento "Reposición con el mismo teacher"). Si ya no hay lugar con él, no se cancela nada.
+- **Cambio de horario** (1-dic-2026): en "Cambiar reservación" de una práctica, el campo Hora la pasa a otra hora del mismo día: conserva su actividad y modalidad, se acomoda en un aula con lugar (o la lista de espera) y su lugar anterior queda libre (pasa el de la lista de espera). Evento "Cambió de hora".
 - **Club en línea:** sus lugares son el "Cupo máximo para club en línea" de Mi Instituto; vacío, el cupo del aula virtual.
 
 ## Balanceo por pesos (nov-2026)
