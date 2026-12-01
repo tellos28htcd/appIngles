@@ -187,8 +187,8 @@ final class AgendaService
     }
 
     /**
-     * Quita las horas de los teachers con cargo de Coordinador cuando a esa fecha y hora hay una
-     * Evaluación de Club en Horas Coordinador: están evaluando, no pueden recibir alumnos.
+     * Quita las horas de los teachers con cargo de Coordinador cuando a esa fecha y hora hay algo programado en Horas
+     * Coordinador (evaluación de club o de sesión, carpetas, juntas…): están en esa actividad, no pueden recibir alumnos.
      *
      * @param  Collection<int, TeacherAvailability>  $cells
      * @return Collection<int, TeacherAvailability>
@@ -196,8 +196,7 @@ final class AgendaService
     private function withoutEvaluatingCoordinators(School $school, Collection $cells, string $from, string $to): Collection
     {
         $evaluations = CoordinatorSession::withoutGlobalScope('school')->where('school_id', $school->id)->whereBetween('date', [$from, $to])
-            ->with('activity')->get()->filter(fn (CoordinatorSession $session) => $session->activity?->evaluatesClubs())
-            ->map(fn (CoordinatorSession $session) => $session->date->toDateString().'|'.$session->schedule_slot_id);
+            ->get()->map(fn (CoordinatorSession $session) => $session->date->toDateString().'|'.$session->schedule_slot_id);
 
         if ($evaluations->isEmpty()) {
             return $cells;
@@ -514,8 +513,68 @@ final class AgendaService
         return count($changes);
     }
 
+    /** Lugares de un club: en línea, el "cupo máximo para club en línea" de Mi Instituto (si lo hay); si no, el del aula. */
+    /**
+     * El panel cambió ese día (incidencia del teacher, Horas Coordinador, club o aula): las reservaciones que quedaron en
+     * una hora que ya no da clase (teacher ausente u ocupado) pasan a otra aula con lugar a esa hora (o a la lista de
+     * espera); si solo cambió el aula de esa hora, la reservación la sigue. Solo horas que aún no terminan. Se avisa al
+     * alumno como en el balanceo.
+     *
+     * @return int reservaciones reacomodadas
+     */
+    public function relocateDay(School $school, CarbonInterface $date, ?User $user = null): int
+    {
+        $moved = 0;
+        $slotIds = Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
+            ->whereIn('kind', BookingKind::practiceRoomKinds())->where('is_waitlist', false)->where('status', BookingStatus::Booked)
+            ->distinct()->pluck('schedule_slot_id');
+
+        foreach (ScheduleSlot::withoutGlobalScope('school')->whereIn('id', $slotIds)->get() as $slot) {
+            if (! $this->isFuture($school, $date, $slot, duringClass: true)) {
+                continue;
+            }
+
+            $state = $this->hourState($school, $date, $slot);
+            $orphans = [];
+
+            foreach ($state['bookings'] as $id => $booking) {
+                $room = $state['items'][$id]['room'] !== null ? $state['rooms'][$state['items'][$id]['room']] : null;
+
+                if ($booking->status !== BookingStatus::Booked) {
+                    continue;
+                }
+                if ($room === null || ($room['teacher_id'] !== null && $room['teacher_id'] !== $booking->teacher_id)) {
+                    $orphans[] = $booking;
+                } elseif ($room['classroom_id'] !== $booking->classroom_id) {
+                    // Solo cambió el aula de la hora del teacher en el panel: la reservación la sigue.
+                    $booking->update(['classroom_id' => $room['classroom_id']]);
+                }
+            }
+
+            foreach ($orphans as $booking) {
+                $booking->load('slot');
+                $this->placeSession($school, $booking, $date, $slot) || $booking->fill(['teacher_availability_id' => null, 'teacher_id' => null,
+                    'classroom_id' => null, 'virtual_room' => null, 'is_waitlist' => true]);
+                $booking->save();
+                $booking->load('classroom');
+                $teacher = (string) Teacher::withoutGlobalScope('school')->find($booking->teacher_id)?->panelName();
+                $this->log($booking, 'relocated', mb_substr($booking->placeLabel().($teacher !== '' ? ' · '.$teacher : ''), 0, 255), $user);
+                $booking->student?->user?->notify(new BookingMoved($booking, $slot, $teacher));
+                $moved++;
+            }
+
+            $orphans !== [] && $this->rebalance($school, $date, $slot, $user);
+        }
+
+        return $moved;
+    }
+
     private function clubCapacity(School $school, ClubSession $club): int
     {
+        if ($club->modality === ClubModality::Online && $school->online_club_capacity) {
+            return max(1, (int) $school->online_club_capacity);
+        }
+
         return max(1, (int) ($club->classroom?->capacity ?: $school->session_capacity ?: 1));
     }
 

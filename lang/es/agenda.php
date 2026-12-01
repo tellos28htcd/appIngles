@@ -39,6 +39,7 @@ return [
         'activity_changed' => 'Cambió la actividad',
         'attendance_undone' => 'Quitó la asistencia',
         'rebalanced' => 'Cambió de aula por balanceo',
+        'relocated' => 'Cambió de aula (su teacher ya no da esa hora)',
     ],
 
     'moved' => [

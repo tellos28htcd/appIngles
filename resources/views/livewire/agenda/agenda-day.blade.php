@@ -337,7 +337,7 @@
 
                 @if ($editable && $editActivity === '')
                     <x-ui.select name="editRoomId" :label="__('agenda.edit.room')" :options="$edit['rooms']" :hint="__('agenda.edit.room_hint')"
-                                 :placeholder="$edit['booking']->is_waitlist ? __('agenda.edit.room_placeholder') : null" wire:model.live="editRoomId" required />
+                                 :placeholder="$edit['booking']->is_waitlist || ! isset($edit['choices'][$edit['booking']->classroom_id]) ? __('agenda.edit.room_placeholder') : null" wire:model.live="editRoomId" required />
                     @php($chosen = $edit['choices'][$editRoomId] ?? null)
                     @if ($chosen)
                         <p class="-mt-2 rounded-lg bg-primary-50 px-3 py-2 text-[15px] text-primary-700">

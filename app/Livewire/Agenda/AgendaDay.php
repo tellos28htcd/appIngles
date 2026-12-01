@@ -296,8 +296,10 @@ class AgendaDay extends Component
         abort_unless($booking->canBeChanged(), 422);
 
         $this->editingId = $booking->id;
-        // En lista de espera aún no tiene aula: el selector empieza vacío para poder elegir cualquiera (también la primera de la lista).
-        $this->editRoomId = $booking->is_waitlist ? null : $booking->classroom_id;
+        // En lista de espera, o si su aula ya no es una opción (p. ej. el teacher tiene una incidencia a esa hora), el selector
+        // empieza vacío para poder elegir cualquiera (también la primera de la lista).
+        $choices = $booking->kind === BookingKind::Session ? app(AgendaService::class)->roomChoices($booking->loadMissing('slot')) : [];
+        $this->editRoomId = ! $booking->is_waitlist && isset($choices[$booking->classroom_id]) ? $booking->classroom_id : null;
         $this->editWaitingId = null;
         $this->editActivity = '';
         $this->editStudentId = $booking->student_id;
@@ -589,15 +591,19 @@ class AgendaDay extends Component
         $clubs = ClubSession::query()->whereBetween('date', [$from, $to])->with('club')->get()
             ->keyBy(fn (ClubSession $club) => $club->date->toDateString().'|'.$club->schedule_slot_id.'|'.$club->teacher_id);
 
+        // Sin teacher es actividad de coordinación: se ve el nombre del Coordinador académico (que a esa hora no recibe alumnos).
+        $coordinators = Teacher::query()->whereHas('user.role', fn ($role) => $role->where('slug', Role::ACADEMIC_COORDINATOR))->get()
+            ->map(fn (Teacher $teacher) => $teacher->panelName())->implode(', ');
+
         return CoordinatorSession::query()->whereBetween('date', [$from, $to])->with(['activity', 'teacher', 'slot'])->get()
             ->sortBy(fn (CoordinatorSession $session) => $session->activity?->sort_order.'|'.$session->teacher?->panel_number)
             ->groupBy(fn (CoordinatorSession $session) => $session->date->toDateString().'|'.$session->schedule_slot_id)
-            ->map(fn ($sessions) => $sessions->map(function (CoordinatorSession $session) use ($clubs): array {
+            ->map(fn ($sessions) => $sessions->map(function (CoordinatorSession $session) use ($clubs, $coordinators): array {
                 $club = $session->activity?->evaluatesClubs() ? $clubs->get($session->date->toDateString().'|'.$session->schedule_slot_id.'|'.$session->teacher_id) : null;
 
                 return [
                     'activity' => (string) $session->activity?->name,
-                    'teacher' => $session->teacher?->panelName() ?? __('coordination.coordination_short'),
+                    'teacher' => $session->teacher?->panelName() ?? ($coordinators !== '' ? $coordinators : __('coordination.coordination_short')),
                     'code' => $club?->code,
                     'color' => $club?->color(),
                     'uses_teacher_hour' => (bool) $session->activity?->uses_teacher_hour,

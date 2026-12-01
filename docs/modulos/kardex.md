@@ -6,14 +6,16 @@ Decisiones del 18-nov-2026. Primer submódulo: **Calificaciones**.
 - **Calificaciones del Kardex** (`grades`): **A** Excelente, **B** Bien, **C** Suficiente (actividades 4–7) y
   **F** Firma (actividades 1–3 y clubs). La D no existe. Cada letra dice si es firma o calificación (`type`).
 - **Motivos del Kardex** (`ungraded_reasons`, 19-nov-2026; reemplazan a Revisar, Pendiente y Otro). Cada motivo
-  dice **quién lo usa** (`audience`): el **teacher** (Pendiente de completar, Pendiente de revisar, Repetir,
+  dice **quién lo usa** (`audience`): el **teacher** (No avanzó —1-dic-2026—, Pendiente de completar, Pendiente de revisar, Repetir,
   Sección A completada, Revisar correcciones, Completar correcciones), el **personal** — Recepción, Administración
   y Coordinación académica — (Planeación de club, Planeación de field trip, Field trip externo, Field trip interno,
   Reporte de Alumno, Junta academica, Capacitacion, Contestar libro, Convivencia, Solicitud de permisos para field
   trip, Compra de material para Field trip) o **ambos** (Material extra). Se eligen como **observación de cada
   práctica al calificar** (opcional, `kardex_entries.observation_reason_id`; para el reporte de seguimiento del
-  alumno), al dejar una reservación "Sin calificación" o al calificar días después. El teacher ve los suyos;
-  Administración y Coordinación académica, los del personal; **Recepción, los dos** (25-nov-2026). "Ambos" lo ven todos.
+  alumno), al dejar una reservación "Sin calificación" o al calificar días después. **Observación al calificar**
+  (1-dic-2026): el teacher y **Recepción** ven solo las del teacher (más Material extra); Administración y Coordinación
+  académica, las del personal. Para "Sin calificación" y calificar días después: el teacher los suyos, Recepción los
+  dos, Administración y Coordinación los del personal. "Ambos" lo ven todos.
 - **Actividades** (Catálogos académicos) tiene la columna "Calificación en Kardex" (`activities.grade_type`):
   1–3 firma, 4–7 A/B/C; se puede cambiar por actividad.
 

@@ -184,7 +184,7 @@
                                 <x-ui.select name="grades.{{ $position }}" :label="__('kardex.grade_for', ['practice' => $step['label']])" :sr-only-label="true"
                                              :options="$grading['options'][$position]" :placeholder="__('kardex.no_grade')" wire:model="grades.{{ $position }}" />
                                 <x-ui.select name="observations.{{ $position }}" :label="__('kardex.observation_for', ['practice' => $step['label']])" :sr-only-label="true"
-                                             :options="$reasonOptions" :placeholder="__('kardex.no_observation')" wire:model="observations.{{ $position }}" />
+                                             :options="$observationOptions" :placeholder="__('kardex.no_observation')" wire:model="observations.{{ $position }}" />
                             </li>
                         @endforeach
                     </ol>

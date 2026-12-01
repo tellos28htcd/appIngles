@@ -127,7 +127,9 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
 - **Listado compacto (nov-2026):** cada renglón en una línea. Sin botones "Cambiar" ni "Asistió": clic en el **aula** o en el **alumno** abre "Cambiar reservación"; clic en **Reservada** marca Asistió; doble clic en **Asistió** regresa a Reservada. Solo queda "Cancelar".
 - **Lista de espera (arriba, en la leyenda):** clic en "Lista de espera" muestra los alumnos en lista de espera del día elegido, con fecha y hora.
 - **Teachers excluidos:** las prácticas no se acomodan con los teachers que el alumno excluyó en su expediente (hasta 3); ver docs/modulos/alumnos.md.
-- **Coordinador evaluando:** a la fecha y hora de una Evaluación de Club (Horas Coordinador), los teachers con cargo de Coordinador académico no reciben alumnos: sus lugares no cuentan en el calendario, ni al reservar, ni para aula virtual o híbrida, ni en "Cambiar".
+- **Coordinador ocupado:** a la fecha y hora de **cualquier** actividad de Horas Coordinador (evaluación de club o de sesión, carpetas, juntas…; 1-dic-2026), los teachers con cargo de Coordinador académico no reciben alumnos: sus lugares no cuentan en el calendario, ni al reservar, ni para aula virtual o híbrida, ni en "Cambiar". En la actividad de coordinación (sin teacher) se ve el nombre del coordinador.
+- **Reacomodo al cambiar el panel** (1-dic-2026): al guardar o quitar una incidencia del teacher, programar Horas Coordinador o un club, o cambiar el aula de una hora en el panel, las reservaciones de una hora que el teacher ya no da pasan solas a otra aula con lugar a esa hora (o a la lista de espera), con aviso al alumno y evento "Cambió de aula (su teacher ya no da esa hora)"; si solo cambió el aula, la reservación la sigue. Solo horas que no han terminado.
+- **Club en línea:** sus lugares son el "Cupo máximo para club en línea" de Mi Instituto; vacío, el cupo del aula virtual.
 
 ## Balanceo por pesos (nov-2026)
 

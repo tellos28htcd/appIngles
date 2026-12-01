@@ -95,6 +95,9 @@ class SchoolForm extends Form
 
     public int $material_capacity = 1;
 
+    /** Cupo máximo para club en línea (vacío = el cupo del aula virtual). */
+    public ?int $online_club_capacity = null;
+
     public string $failed_activity_policy = 'shift';
 
     public ?int $club_min_lesson_number = null;
@@ -106,7 +109,7 @@ class SchoolForm extends Form
         $this->fill([
             ...$school->only([
                 'code', 'enrollment_prefix', 'name', 'state_id', 'municipality_id', 'last_folio_series_a', 'last_folio_series_b',
-                'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'club_min_lesson_number',
+                'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'online_club_capacity', 'club_min_lesson_number',
                 'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress',
             ]),
             ...array_map(fn ($value) => (string) $value, $school->only([
@@ -162,6 +165,7 @@ class SchoolForm extends Form
             'max_clubs' => ['nullable', 'integer', 'min:1', 'max:99'],
             'mentoring_capacity' => ['required', 'integer', 'min:1', 'max:'.School::MAX_SESSION_CAPACITY],
             'material_capacity' => ['required', 'integer', 'min:1', 'max:'.School::MAX_SESSION_CAPACITY],
+            'online_club_capacity' => ['nullable', 'integer', 'min:1', 'max:99'],
             'failed_activity_policy' => ['required', Rule::enum(FailedActivityPolicy::class)],
             'club_min_lesson_number' => ['nullable', 'integer', Rule::in(array_keys($this->lessonOptions()))],
         ];

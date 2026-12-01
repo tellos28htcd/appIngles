@@ -273,6 +273,8 @@ class GradesDay extends Component
         return view('livewire.kardex.grades-day', [
             'day' => CarbonImmutable::parse($this->date),
             'grading' => $this->gradingData($kardex, $presentations),
+            // Observación de cada práctica: el teacher y Recepción, las del teacher; Administración y Coordinación, las del personal.
+            'observationOptions' => UngradedReason::query()->observableBy(auth()->user())->orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all(),
             'reasonOptions' => UngradedReason::query()->usableBy(auth()->user())->orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all(),
             'filterSlots' => $day->pluck('slot')->filter()->unique('id')->sortBy('starts_at')->mapWithKeys(fn (ScheduleSlot $slot) => [$slot->id => $slot->range()])->all(),
             'filterTeachers' => $this->isTeacher() ? [] : $day->pluck('teacher')->filter()->unique('id')->sortBy(fn (Teacher $teacher) => $teacher->panelName())

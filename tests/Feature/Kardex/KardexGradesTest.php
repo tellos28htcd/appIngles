@@ -271,15 +271,18 @@ class KardexGradesTest extends TestCase
         $this->assertSame([$this->reasons['Repetir']->id, null], KardexEntry::orderBy('sort_order')->pluck('observation_reason_id')->all());
         Livewire::test(GradesDay::class)->call('open', $booking->id)->assertSee('Repetir');
 
-        // Recepción ve los del teacher y los del personal; Administración y Coordinación académica, solo los del personal.
+        // Al calificar, Recepción ve las mismas observaciones que el teacher (No avanzó, Pendiente de completar… y Material
+        // extra); Administración y Coordinación académica, las del personal.
         $other = $this->booking(Student::factory()->create(['school_id' => $this->school->id]), $this->melissa, 1)->id;
+        $observations = fn () => array_values(Livewire::test(GradesDay::class)->call('open', $other)->viewData('observationOptions'));
+        $teacherList = ['No avanzó', 'Pendiente de completar', 'Pendiente de revisar', 'Repetir', 'Sección A completada', 'Revisar correcciones', 'Completar correcciones', 'Material extra'];
+        $this->assertSame($teacherList, $observations());
         $this->actingAs($this->user(Role::RECEPTION));
-        Livewire::test(GradesDay::class)->call('open', $other)
-            ->assertSee('Convivencia')->assertSee('Material extra')->assertSee('Pendiente de completar');
+        $this->assertSame($teacherList, $observations());
         foreach ([Role::SCHOOL_ADMIN, Role::ACADEMIC_COORDINATOR] as $role) {
             $this->actingAs($this->user($role));
-            Livewire::test(GradesDay::class)->call('open', $other)
-                ->assertSee('Convivencia')->assertSee('Material extra')->assertDontSee('Pendiente de completar');
+            $this->assertContains('Convivencia', $observations());
+            $this->assertNotContains('Pendiente de completar', $observations());
         }
     }
 

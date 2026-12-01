@@ -95,6 +95,8 @@ return [
         'max_clubs' => 'Cantidad máxima de club por alumno',
         'mentoring_capacity' => 'Alumnos por aula en mentoría especial',
         'material_capacity' => 'Alumnos por aula en entrega de material',
+        'online_club_capacity' => 'Cupo máximo para club en línea',
+        'online_club_capacity_hint' => 'Alumnos por club en línea. Vacío: el cupo del aula virtual.',
         'dedicated_room_hint' => 'El aula queda solo para esa actividad (sin prácticas ni otros tipos). Normalmente 1.',
         'club_min_lesson_number' => '¿A partir de cuál lección el alumno puede participar en clubes?',
         'club_min_lesson_none' => 'Desde el inicio (sin restricción)',

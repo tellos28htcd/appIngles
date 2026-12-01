@@ -137,14 +137,14 @@ final class KardexService
     }
 
     /** Motivo activo de la escuela de la reservación que ese usuario puede elegir (teacher o personal). */
-    private function reasonFor(Booking $booking, int|string|null $reasonId, ?User $actor): ?UngradedReason
+    private function reasonFor(Booking $booking, int|string|null $reasonId, ?User $actor, bool $observation = false): ?UngradedReason
     {
         if ($reasonId === null || $reasonId === '') {
             return null;
         }
 
         return UngradedReason::withoutGlobalScope('school')->where('school_id', $booking->school_id)->where('is_active', true)
-            ->when($actor !== null, fn ($query) => $query->usableBy($actor))->find((int) $reasonId);
+            ->when($actor !== null, fn ($query) => $observation ? $query->observableBy($actor) : $query->usableBy($actor))->find((int) $reasonId);
     }
 
     /** @return array{0: ?int, 1: ?string} */
@@ -211,7 +211,7 @@ final class KardexService
                 throw ValidationException::withMessages(["grades.$position" => __('kardex.validation.grade_type', ['practice' => $step['label']])]);
             }
             $observationId = $observationIds[$position] ?? null;
-            $observation = $this->reasonFor($booking, $observationId, $actor);
+            $observation = $this->reasonFor($booking, $observationId, $actor, observation: true);
             if ($observationId !== null && $observationId !== '' && $observation === null) {
                 throw ValidationException::withMessages(["observations.$position" => __('kardex.validation.observation', ['practice' => $step['label']])]);
             }
@@ -276,7 +276,7 @@ final class KardexService
             throw ValidationException::withMessages(['grades.0' => __('kardex.validation.club_grade')]);
         }
 
-        $observation = $this->reasonFor($booking, $observationId, $actor);
+        $observation = $this->reasonFor($booking, $observationId, $actor, observation: true);
         if ($observationId !== null && $observationId !== '' && $observation === null) {
             throw ValidationException::withMessages(['observations.0' => __('kardex.validation.observation', ['practice' => $booking->activityLabel()])]);
         }

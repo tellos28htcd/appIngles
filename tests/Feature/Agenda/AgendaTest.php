@@ -13,6 +13,7 @@ use App\Enums\ClubModality;
 use App\Enums\GradeType;
 use App\Enums\LessonType;
 use App\Enums\SelfBooking;
+use App\Enums\TeacherIncidentType;
 use App\Livewire\Agenda\AgendaDay;
 use App\Livewire\Agenda\MyAgenda;
 use App\Livewire\BookingNotices;
@@ -42,8 +43,10 @@ use App\Models\Shift;
 use App\Models\Student;
 use App\Models\Teacher;
 use App\Models\TeacherAvailability;
+use App\Models\TeacherIncident;
 use App\Models\TeacherScheduleBlock;
 use App\Models\User;
+use App\Notifications\BookingMoved;
 use App\Notifications\WaitlistPromoted;
 use App\Support\ProgressPath;
 use Carbon\CarbonImmutable;
@@ -1088,6 +1091,60 @@ class AgendaTest extends TestCase
         $this->assertSame(['L1-L1-A1-BA', 'L1-L1-A2-1P'], Booking::orderBy('id')->with(['book', 'lesson'])->get()->map->activityLabel()->all());
     }
 
+    public function test_a_teacher_incident_moves_their_students_to_another_room_and_tells_them(): void
+    {
+        Notification::fake();
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student($this->user(Role::STUDENT));
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        $booking = Booking::sole();
+        $first = Teacher::find($booking->teacher_id);
+        $other = Teacher::whereKeyNot($first->id)->whereIn('short_name', ['MELISSA', 'DULCE'])->sole();
+
+        // Incidencia: el teacher llega tarde la primera hora. Ana pasa sola al aula del otro teacher y se le avisa.
+        $incident = TeacherIncident::create(['school_id' => $this->school->id, 'teacher_id' => $first->id, 'type' => TeacherIncidentType::Unforeseen,
+            'starts_on' => self::MONDAY, 'ends_on' => self::MONDAY, 'from_slot_id' => $this->slots[9]->id, 'to_slot_id' => $this->slots[9]->id, 'reason' => 'Por tráfico llega tarde']);
+        app(AvailabilityPlanner::class)->rebuildRange($this->school, $incident->starts_on, $incident->ends_on);
+
+        $booking->refresh();
+        $this->assertSame($other->id, $booking->teacher_id);
+        $this->assertFalse($booking->is_waitlist);
+        $this->assertSame(['booked', 'relocated'], $booking->events()->pluck('event')->all());
+        Notification::assertSentTo($ana->user, BookingMoved::class);
+
+        // Ya en su aula nueva, "Cambiar" muestra su aula actual elegida.
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $booking->id)->assertSet('editRoomId', $booking->classroom_id);
+    }
+
+    public function test_the_room_selector_starts_empty_when_the_current_room_is_no_longer_an_option(): void
+    {
+        $this->actingAs($this->user(Role::RECEPTION));
+        $this->receptionBooks($this->student(), 9);
+        $booking = Booking::sole();
+
+        // Su hora del panel quedó como ausencia (sin pasar por el reacomodo): el selector empieza vacío y se puede elegir otra.
+        TeacherAvailability::whereKey($booking->teacher_availability_id)->update(['is_absent' => true, 'classroom_id' => null]);
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $booking->id)->assertSet('editRoomId', null);
+        $room = array_key_first($page->viewData('edit')['choices']);
+        $page->set('editRoomId', $room)->call('saveChange')->assertDispatched('toast', type: 'success');
+        $this->assertSame($room, $booking->refresh()->classroom_id);
+    }
+
+    public function test_an_online_club_takes_the_online_club_capacity_of_my_school(): void
+    {
+        $virtual = Classroom::create(['school_id' => $this->school->id, 'name' => '8', 'capacity' => 3, 'is_virtual' => true, 'is_active' => true]);
+        $club = Club::create(['school_id' => $this->school->id, 'name' => 'Sound Booth', 'sort_order' => 10, 'is_active' => true,
+            'codes' => [['code' => 'S12', 'levels' => [1, 2], 'color' => 1, 'is_active' => true]]]);
+        $session = ClubSession::create(['school_id' => $this->school->id, 'club_id' => $club->id, 'code' => 'S12', 'teacher_id' => Teacher::where('short_name', 'MELISSA')->value('id'),
+            'classroom_id' => $virtual->id, 'date' => self::MONDAY, 'schedule_slot_id' => $this->slots[10]->id, 'modality' => 'online']);
+        $agenda = app(AgendaService::class);
+
+        // Sin el cupo de Mi Instituto, el del aula virtual (3); con él, ese (8).
+        $this->assertSame(3, $agenda->clubFreeSeats($this->school, $session));
+        $this->school->update(['online_club_capacity' => 8]);
+        $this->assertSame(8, $agenda->clubFreeSeats($this->school->refresh(), $session));
+    }
+
     public function test_a_coordinator_teacher_gets_no_students_during_a_club_evaluation(): void
     {
         $melissa = Teacher::where('short_name', 'MELISSA')->sole();
@@ -1111,8 +1168,29 @@ class AgendaTest extends TestCase
         $this->assertSame([$dulce->id], Booking::pluck('teacher_id')->unique()->values()->all());
         $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'error', message: __('agenda.validation.full'));
 
-        // Otra actividad (junta) no la bloquea: a las 10 sigue recibiendo alumnos.
-        $this->assertSame(4, $week[self::MONDAY.'|'.$this->slots[10]->id]['session']['capacity']);
+        // Cualquier otra actividad de Horas Coordinador (junta, carpetas…) también: a las 10 solo queda el aula de Dulce.
+        $this->assertSame(2, $week[self::MONDAY.'|'.$this->slots[10]->id]['session']['capacity']);
+        // En el listado se ve el nombre del coordinador en la actividad de coordinación (sin teacher).
+        $chips = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->viewData('coordination')[self::MONDAY.'|'.$this->slots[10]->id];
+        $this->assertSame(['Junta mensual', 'MELISSA'], [$chips[0]['activity'], $chips[0]['teacher']]);
+    }
+
+    public function test_students_of_the_coordinator_move_when_an_hour_of_the_coordinator_is_scheduled(): void
+    {
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $melissa->update(['user_id' => $this->user(Role::ACADEMIC_COORDINATOR)->id]);
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student();
+        Booking::create(['school_id' => $this->school->id, 'student_id' => $ana->id, 'date' => self::MONDAY, 'schedule_slot_id' => $this->slots[9]->id,
+            'kind' => 'session', 'modality' => 'in_person', 'status' => BookingStatus::Booked, 'classroom_id' => $this->rooms[0]->id, 'teacher_id' => $melissa->id,
+            'teacher_availability_id' => TeacherAvailability::where('teacher_id', $melissa->id)->where('schedule_slot_id', $this->slots[9]->id)->value('id')]);
+
+        // Se programa "Carpetas mensuales" (coordinación) a las 9: Ana pasa con Dulce.
+        $folders = CoordinatorActivity::create(['school_id' => $this->school->id, 'name' => 'Carpetas mensuales de Oscar', 'authorized_hours' => 2, 'sort_order' => 1, 'is_active' => true]);
+        CoordinatorSession::create(['school_id' => $this->school->id, 'coordinator_activity_id' => $folders->id, 'date' => self::MONDAY, 'schedule_slot_id' => $this->slots[9]->id]);
+        app(AvailabilityPlanner::class)->rebuildRange($this->school, CarbonImmutable::parse(self::MONDAY), CarbonImmutable::parse(self::MONDAY));
+
+        $this->assertSame(Teacher::where('short_name', 'DULCE')->value('id'), Booking::where('student_id', $ana->id)->value('teacher_id'));
     }
 
     public function test_the_room_opens_the_change_window_and_a_click_on_booked_marks_attendance(): void

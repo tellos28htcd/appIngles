@@ -2,6 +2,7 @@
 
 namespace App\Actions\Teachers;
 
+use App\Actions\Agenda\AgendaService;
 use App\Actions\Settings\EnsureOfficialHolidays;
 use App\Enums\ContractType;
 use App\Enums\TeacherIncidentType;
@@ -175,6 +176,8 @@ final class AvailabilityPlanner
             for (; $day->lte($last); $day = $day->addDay()) {
                 if ($this->isGenerated($school, $day->startOfWeek(CarbonInterface::MONDAY))) {
                     $this->rebuildDay($school, $day);
+                    // Los alumnos de un teacher que ya no da clase a esa hora pasan a otra aula (o a la lista de espera).
+                    app(AgendaService::class)->relocateDay($school, $day, auth()->user());
                 }
             }
         });
@@ -414,6 +417,8 @@ final class AvailabilityPlanner
         }
 
         $cell->update(['classroom_id' => $classroomId]);
+        // Sus reservaciones siguen al aula nueva (o, sin aula, pasan a otra con lugar).
+        app(AgendaService::class)->relocateDay(School::findOrFail($cell->school_id), $cell->date, auth()->user());
     }
 
     /** Horas del teacher en la semana (celdas del panel). */

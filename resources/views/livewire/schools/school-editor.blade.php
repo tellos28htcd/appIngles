@@ -171,6 +171,8 @@
                                         wire:model="form.{{ $field }}" min="1" max="{{ \App\Models\School::MAX_SESSION_CAPACITY }}" inputmode="numeric" class="tabular-nums" required />
                         @endforeach
                     </div>
+                    <x-ui.input name="form.online_club_capacity" type="number" :label="__('schools.fields.online_club_capacity')" :hint="__('schools.fields.online_club_capacity_hint')"
+                                wire:model="form.online_club_capacity" min="1" max="99" inputmode="numeric" class="tabular-nums" />
                     <x-ui.choice name="form.failed_activity_policy" :label="__('schools.fields.failed_activity_policy')"
                                  :options="collect(\App\Enums\FailedActivityPolicy::cases())->mapWithKeys(fn ($c) => [$c->value => $c->label()])->all()"
                                  wire:model="form.failed_activity_policy" />

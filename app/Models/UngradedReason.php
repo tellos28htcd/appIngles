@@ -21,6 +21,7 @@ class UngradedReason extends Model
 
     /** nombre => quién lo usa */
     public const DEFAULTS = [
+        'No avanzó' => ReasonAudience::Teacher,
         'Pendiente de completar' => ReasonAudience::Teacher,
         'Pendiente de revisar' => ReasonAudience::Teacher,
         'Repetir' => ReasonAudience::Teacher,
@@ -58,6 +59,16 @@ class UngradedReason extends Model
     public function scopeUsableBy(Builder $query, User $user): void
     {
         $query->where('is_active', true)->whereIn('audience', ReasonAudience::valuesFor($user));
+    }
+
+    /**
+     * Observaciones que ese usuario puede elegir al calificar (el teacher y Recepción, las del teacher).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeObservableBy(Builder $query, User $user): void
+    {
+        $query->where('is_active', true)->whereIn('audience', ReasonAudience::observationValuesFor($user));
     }
 
     /** Ya usado en una reservación o en el Kardex: solo se desactiva. */
