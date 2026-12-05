@@ -285,6 +285,23 @@ class AgendaTest extends TestCase
         $this->assertSame($mentoringRoom, Booking::where('student_id', $pedro->id)->value('classroom_id'));
     }
 
+    public function test_the_material_delivery_counts_as_a_practice_hour_only_if_my_school_says_so(): void
+    {
+        $this->assertTrue($this->school->refresh()->material_counts_as_practice);
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student();
+        $ana->update(['max_daily_practices' => 1]);
+
+        // Cuenta (como hasta ahora): con la entrega de material ya usó su hora del día.
+        $this->receptionBooks($ana, 9, 'material')->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($ana, 10)->assertDispatched('toast', type: 'error', message: __('agenda.validation.daily_limit_special', ['hours' => 1]));
+
+        // No cuenta: además de la entrega reserva su práctica.
+        $this->school->update(['material_counts_as_practice' => false]);
+        $this->receptionBooks($ana, 10)->assertDispatched('toast', type: 'success');
+        $this->assertSame(2, Booking::where('student_id', $ana->id)->active()->count());
+    }
+
     public function test_mentoring_is_limited_per_week_and_a_club_presentation_takes_a_club_seat(): void
     {
         $this->presentationCatalog();

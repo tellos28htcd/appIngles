@@ -859,7 +859,7 @@ final class AgendaService
             }
 
             $limit = $this->dailyLimit($student, $today);
-            if ($kind->countsAsSession() && $this->practiceCount($day) >= $limit) {
+            if ($kind->countsTowardsDailyLimit($school) && $this->practiceCount($day, $school) >= $limit) {
                 $fail($student->max_daily_practices ? 'daily_limit_special' : 'daily_limit', ['hours' => $limit]);
             }
 
@@ -973,7 +973,7 @@ final class AgendaService
         }
 
         // Con caso especial manda solo su máximo (dailyLimit), no el de Mi Escuela.
-        if ($kind->countsAsSession() && $school->max_sessions && ! $student->max_daily_practices && $day->filter(fn (Booking $booking) => $booking->kind->countsAsSession())->count() >= $school->max_sessions) {
+        if ($kind->countsTowardsDailyLimit($school) && $school->max_sessions && ! $student->max_daily_practices && $this->practiceCount($day, $school) >= $school->max_sessions) {
             $fail('max_sessions', ['max' => $school->max_sessions]);
         }
 
@@ -997,9 +997,9 @@ final class AgendaService
      *
      * @param  Collection<int, Booking>  $day
      */
-    private function practiceCount(Collection $day): int
+    private function practiceCount(Collection $day, School $school): int
     {
-        return $day->filter(fn (Booking $booking) => $booking->kind->countsAsSession())->count();
+        return $day->filter(fn (Booking $booking) => $booking->kind->countsTowardsDailyLimit($school))->count();
     }
 
     /** El club ya tiene su presentación (máximo una por club). */
@@ -1103,7 +1103,7 @@ final class AgendaService
                 $booking->kind->usesPracticeRoom() && $booking->teacher_id && in_array($booking->teacher_id, $this->excludedTeacherIds($student->id), true)
                     && $fail('excluded_teacher', ['teacher' => Teacher::withoutGlobalScope('school')->find($booking->teacher_id)?->panelName() ?? '—']);
                 $limit = $this->dailyLimit($student, CarbonImmutable::now($timezone)->startOfDay());
-                $booking->kind->countsAsSession() && $this->practiceCount($day) >= $limit && $fail('daily_limit', ['hours' => $limit]);
+                $booking->kind->countsTowardsDailyLimit($school) && $this->practiceCount($day, $school) >= $limit && $fail('daily_limit', ['hours' => $limit]);
 
                 $path = new ProgressPath($school);
                 if ($booking->kind === BookingKind::Club) {
@@ -1163,9 +1163,9 @@ final class AgendaService
                 $fail('in_person_only', ['kind' => $kind->label()]);
             }
             // De club a práctica: respeta el límite de prácticas por día.
-            if ($kind->countsAsSession() && ! $booking->kind->countsAsSession()) {
+            if ($kind->countsTowardsDailyLimit($school) && ! $booking->kind->countsTowardsDailyLimit($school)) {
                 $limit = $this->dailyLimit($student, CarbonImmutable::now($school->timezone ?: config('appingles.timezone'))->startOfDay());
-                $this->practiceCount($day) >= $limit && $fail('daily_limit', ['hours' => $limit]);
+                $this->practiceCount($day, $school) >= $limit && $fail('daily_limit', ['hours' => $limit]);
             }
             $this->checkKindLimits($school, $student, CarbonImmutable::parse($booking->date->toDateString()), $kind, $day, $fail, $booking->id, $booking->schedule_slot_id);
 

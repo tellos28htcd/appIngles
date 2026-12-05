@@ -149,7 +149,7 @@
         <x-ui.card :title="__('schools.sections.settings')">
             <div class="grid gap-x-8 gap-y-6 lg:grid-cols-2">
                 <div class="flex flex-col">
-                    @foreach (['works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress'] as $flag)
+                    @foreach (['works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress', 'material_counts_as_practice'] as $flag)
                         <x-ui.toggle name="form.{{ $flag }}" :label="__('schools.fields.'.$flag)" wire:model="form.{{ $flag }}" />
                     @endforeach
                 </div>

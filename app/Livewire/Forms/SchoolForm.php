@@ -7,7 +7,6 @@ use App\Enums\CourseEndFrom;
 use App\Enums\FailedActivityPolicy;
 use App\Enums\MaxSessionsScope;
 use App\Enums\SelfBooking;
-use App\Models\Book;
 use App\Models\Municipality;
 use App\Models\School;
 use App\Rules\RealImage;
@@ -95,6 +94,9 @@ class SchoolForm extends Form
 
     public int $material_capacity = 1;
 
+    /** ¿La entrega de material cuenta como hora de práctica del día? */
+    public bool $material_counts_as_practice = true;
+
     /** Cupo máximo para club en línea (vacío = el cupo del aula virtual). */
     public ?int $online_club_capacity = null;
 
@@ -110,7 +112,7 @@ class SchoolForm extends Form
             ...$school->only([
                 'code', 'enrollment_prefix', 'name', 'state_id', 'municipality_id', 'last_folio_series_a', 'last_folio_series_b',
                 'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'online_club_capacity', 'club_min_lesson_number',
-                'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress',
+                'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress', 'material_counts_as_practice',
             ]),
             ...array_map(fn ($value) => (string) $value, $school->only([
                 'street', 'exterior_number', 'interior_number', 'neighborhood', 'postal_code', 'phone', 'rfc', 'legal_name',
@@ -158,6 +160,7 @@ class SchoolForm extends Form
             'books_without_classroom' => ['boolean'],
             'hybrid_clubs' => ['boolean'],
             'requires_progress' => ['boolean'],
+            'material_counts_as_practice' => ['boolean'],
             'self_booking' => ['required', Rule::enum(SelfBooking::class)],
             'course_end_from' => ['required', Rule::enum(CourseEndFrom::class)],
             'max_sessions_scope' => ['required', Rule::enum(MaxSessionsScope::class)],

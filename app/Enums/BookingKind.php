@@ -107,6 +107,15 @@ enum BookingKind: string
         return $this->usesPracticeRoom();
     }
 
+    /**
+     * ¿Cuenta para el límite de prácticas por día en esa escuela? La entrega de material cuenta solo si Mi Instituto
+     * lo indica ("La entrega de material cuenta como hora de práctica del día").
+     */
+    public function countsTowardsDailyLimit(School $school): bool
+    {
+        return $this === self::Material ? $school->material_counts_as_practice : $this->countsAsSession();
+    }
+
     /** @return list<self> */
     public static function practiceRoomKinds(): array
     {
