@@ -42,6 +42,15 @@ return [
         'modality' => 'Modalidad',
         'room' => 'Aula audiovisual',
         'virtual_room' => 'Aula virtual',
+        'max_students' => 'Máximo de alumnos',
+    ],
+
+    'field_trip' => [
+        'main_hint' => 'El teacher principal da el Field Trip en el aula audiovisual.',
+        'extra_teachers' => 'Otros teachers del Field Trip',
+        'extra_hint' => 'Cada uno atiende a su grupo en su aula y califica a sus alumnos. Solo salen los que tienen esa hora libre.',
+        'split' => 'Alumnos por teacher: :split',
+        'max_short' => 'Máx. :max',
     ],
 
     'modality' => [
@@ -58,6 +67,11 @@ return [
         'no_room_online' => 'No hay aula virtual libre a esa hora: registra otra en Configuración → Aulas (marca "Aula virtual").',
         'room_reserved' => 'El aula audiovisual está reservada para otra actividad a esa hora: no se pueden programar clubs.',
         'room_taken' => 'Esa aula audiovisual no está libre a esa hora.',
+        'max_students' => 'Indica el máximo de alumnos del Field Trip.',
+        'max_per_teacher' => 'El máximo de alumnos debe alcanzar al menos uno por teacher (:teachers).',
+        'max_below_registered' => 'Ya hay :count alumnos registrados: el máximo no puede ser menor.',
+        'extra_is_main' => 'El teacher principal no puede ser también adicional.',
+        'extra_teacher' => 'Uno de los otros teachers ya no tiene esa hora libre (horario base, incidencias u otro club).',
     ],
 
     'messages' => [

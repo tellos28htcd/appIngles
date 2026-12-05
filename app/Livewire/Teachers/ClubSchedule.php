@@ -67,6 +67,11 @@ class ClubSchedule extends Component
     /** Repetir el mismo club (día y hora) en las semanas siguientes del mes. */
     public bool $repeat = false;
 
+    /** Field Trip: teachers adicionales (cada uno en su aula) y máximo de alumnos. @var list<int|string> */
+    public array $extraTeacherIds = [];
+
+    public ?int $maxStudents = null;
+
     public function mount(): void
     {
         if (auth()->user()->isPlatformAdmin()) {
@@ -102,7 +107,7 @@ class ClubSchedule extends Component
     {
         $this->authorize('manage', ClubSession::class);
         $this->resetValidation();
-        $this->reset('sessionId', 'codeKey', 'teacherId', 'classroomId', 'repeat');
+        $this->reset('sessionId', 'codeKey', 'teacherId', 'classroomId', 'repeat', 'extraTeacherIds', 'maxStudents');
         $this->modality = ClubModality::InPerson->value;
         $this->date = CarbonImmutable::parse($date)->toDateString();
         $this->slotId = $slotId;
@@ -123,6 +128,8 @@ class ClubSchedule extends Component
         $this->modality = $session->modality->value;
         $this->classroomId = $session->classroom_id;
         $this->repeat = $session->repeats;
+        $this->extraTeacherIds = $session->extraTeachers()->pluck('teachers.id')->map(fn ($id) => (string) $id)->all();
+        $this->maxStudents = $session->max_students;
         $this->editing = true;
     }
 
@@ -148,7 +155,11 @@ class ClubSchedule extends Component
             'date' => ['required', 'date'],
             'slotId' => ['required', 'integer'],
             'classroomId' => ['required', 'integer'],
+            'maxStudents' => [$this->isFieldTrip ? 'required' : 'nullable', 'integer', 'min:1', 'max:999'],
+            'extraTeacherIds' => ['array'],
+            'extraTeacherIds.*' => ['integer'],
         ], attributes: [
+            'maxStudents' => mb_strtolower(__('clubs.fields.max_students')),
             'classroomId' => mb_strtolower(__($this->modality === ClubModality::Online->value ? 'clubs.fields.virtual_room' : 'clubs.fields.room')),
             'codeKey' => mb_strtolower(__('clubs.fields.code')),
             'teacherId' => mb_strtolower(__('clubs.fields.teacher')),
@@ -161,6 +172,7 @@ class ClubSchedule extends Component
             'club_id' => (int) $clubId, 'code' => $code, 'teacher_id' => $this->teacherId, 'date' => $this->date,
             'schedule_slot_id' => $this->slotId, 'modality' => $this->modality, 'classroom_id' => $this->classroomId,
             'repeats' => $this->repeat,
+            'max_students' => $this->maxStudents, 'extra_teacher_ids' => array_map('intval', $this->extraTeacherIds),
         ];
 
         $scheduler->save($school, $data, $this->sessionId ? $this->find($this->sessionId) : null, auth()->id());
@@ -215,7 +227,7 @@ class ClubSchedule extends Component
 
         return ClubSession::query()->where('school_id', auth()->user()->school_id)
             ->whereBetween('date', [$first->toDateString(), $first->endOfMonth()->toDateString()])
-            ->with(['club', 'teacher', 'classroom', 'slot'])->get();
+            ->with(['club', 'teacher', 'classroom', 'slot', 'extraTeachers'])->get();
     }
 
     /** Clubs del mes elegido. @return Collection<int, ClubSession> */
@@ -275,6 +287,28 @@ class ClubSchedule extends Component
             ->orderBy('panel_number')->get()->mapWithKeys(fn (Teacher $teacher) => [$teacher->id => $teacher->panelName()])->all();
     }
 
+    /** ¿El club elegido es Field Trip? (varios teachers y máximo de alumnos). */
+    #[Computed]
+    public function isFieldTrip(): bool
+    {
+        $clubId = (int) explode('|', $this->codeKey)[0];
+
+        return $clubId > 0 && (bool) Club::query()->where('school_id', auth()->user()->school_id)->whereKey($clubId)->value('is_field_trip');
+    }
+
+    /** Teachers que pueden acompañar el Field Trip (disponibles a esa hora, sin el principal). @return array<int, string> */
+    #[Computed]
+    public function extraTeacherOptions(): array
+    {
+        return array_diff_key($this->teacherOptions, [(int) $this->teacherId => true]);
+    }
+
+    /** Al cambiar el teacher principal, deja de ser adicional. */
+    public function updatedTeacherId(): void
+    {
+        $this->extraTeacherIds = array_values(array_filter($this->extraTeacherIds, fn ($id) => (int) $id !== (int) $this->teacherId));
+    }
+
     /** Aulas libres para la hora y modalidad elegidas (física o virtual). @return array<int, string> */
     #[Computed]
     public function roomOptions(): array
@@ -309,18 +343,21 @@ class ClubSchedule extends Component
         $sessions = $month === $this->month ? $this->sessions : $this->sessionsOf($month);
         $codes = $sessions->pluck('code')->unique()->sort()->values()->all();
 
-        $teachers = $sessions->groupBy('teacher_id')->map(fn (Collection $items) => [
-            'name' => $items->first()->teacher?->panelName() ?? '—',
-            'number' => $items->first()->teacher?->panel_number ?? 999,
-            'hours' => $items->sum(fn (ClubSession $session) => self::hours($session)),
-            'codes' => $items->groupBy('code')->map(fn (Collection $byCode) => $byCode->sum(fn (ClubSession $session) => self::hours($session)))->all(),
+        // Cada teacher del club (en un Field Trip también los adicionales) suma sus horas.
+        $entries = $sessions->flatMap(fn (ClubSession $session) => collect([$session->teacher, ...($session->isFieldTrip() ? $session->extraTeachers->all() : [])])
+            ->map(fn (?Teacher $teacher) => ['teacher' => $teacher, 'code' => $session->code, 'hours' => self::hours($session)]));
+        $teachers = $entries->groupBy(fn (array $entry) => $entry['teacher']?->id)->map(fn ($items) => [
+            'name' => $items->first()['teacher']?->panelName() ?? '—',
+            'number' => $items->first()['teacher']?->panel_number ?? 999,
+            'hours' => $items->sum('hours'),
+            'codes' => $items->groupBy('code')->map(fn ($byCode) => $byCode->sum('hours'))->all(),
         ])->sortBy([['number', 'asc'], ['name', 'asc']])->values()->all();
 
         return [
             'label' => Str::ucfirst(CarbonImmutable::parse($month.'-01')->translatedFormat('F Y')),
             'teachers' => $teachers,
             'codes' => $codes,
-            'total' => $sessions->sum(fn (ClubSession $session) => self::hours($session)),
+            'total' => $entries->sum('hours'),
         ];
     }
 

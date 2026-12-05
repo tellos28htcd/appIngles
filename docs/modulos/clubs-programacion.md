@@ -32,10 +32,24 @@ Reglas (`App\Actions\Clubs\ScheduleClub`):
   Si el teacher falta y alguien lo cubre, el club pasa a quien cubre. Un club cuyo teacher ya no tiene la hora en una
   semana armada se marca en rojo para revisarlo.
 
+## Field Trip (5-dic-2026)
+- En Catálogos académicos → Clubes, el club se marca **Field Trip** (`clubs.is_field_trip`; el "Field Trip Club" F12/F23
+  quedó marcado).
+- Al programarlo se elige el teacher principal (da el Field Trip en el aula audiovisual), **otros teachers** (solo los que
+  tienen esa hora libre; cada uno lo da en su propia aula) y el **máximo de alumnos** (obligatorio, al menos uno por
+  teacher y no menor a los ya registrados).
+- Reparto: el máximo entre los teachers, hacia abajo para los primeros y el resto al último (25 entre 3: 8, 8 y 9). La
+  pantalla lo muestra al capturar.
+- En el panel, la hora de los otros teachers queda ligada al club (no reciben prácticas) con su aula.
+- Al cambiar teachers o máximo, los alumnos se vuelven a repartir (cada quien conserva su teacher si su grupo aún
+  tiene lugar; si no, al primer grupo con lugar o a la lista de espera) y pasan los de la lista de espera que quepan.
+- El resumen por teacher suma la hora a cada teacher del Field Trip.
+- Agenda: ver docs/modulos/agenda.md (lista de espera del Field Trip y cambio de teacher).
+
 ## Tablas
-`club_sessions` (school_id, club_id, code, teacher_id, classroom_id, date, schedule_slot_id, modality, user_id; únicos
+`club_sessions` (school_id, club_id, code, teacher_id, classroom_id, date, schedule_slot_id, modality, max_students, user_id; únicos
 aula+fecha+hora y teacher+fecha+hora), `classroom_closures`, `clubs.codes`, `classrooms.is_club_room`,
-`teacher_availabilities.club_session_id`.
+`teacher_availabilities.club_session_id`, `club_session_teachers` (otros teachers del Field Trip, con sort_order).
 
 ## Permisos
 Edita: Administrador de escuela y Coordinador académico (los que editan el panel). Consulta: Recepción.

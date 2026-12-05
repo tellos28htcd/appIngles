@@ -153,6 +153,8 @@ return [
         'add_code' => 'Agregar abreviatura',
         'remove_code' => 'Quitar abreviatura',
         'code_taken' => 'La abreviatura :code ya la usa otro club.',
+        'field_trip' => 'Field Trip',
+        'field_trip_hint' => 'Al programarlo lleva varios teachers (cada uno en su aula, califica a sus alumnos) y un máximo de alumnos que se reparte entre ellos.',
         'code_title' => 'Niveles: :levels',
         'title' => 'Clubes',
         'description' => 'Horas estipuladas a cubrir de cada club según el nivel del alumno.',

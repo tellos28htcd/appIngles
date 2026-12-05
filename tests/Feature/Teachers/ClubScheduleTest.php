@@ -304,4 +304,39 @@ class ClubScheduleTest extends TestCase
 
         $this->assertSame([['code' => 'M12', 'levels' => [1, 2], 'color' => 1, 'is_active' => true]], $movie->fresh()->codeList());
     }
+
+    public function test_a_field_trip_club_is_marked_in_the_catalog_and_scheduled_with_more_teachers_and_a_maximum(): void
+    {
+        $melissa = $this->teacher('MELISSA', 1, [1 => [9]]);
+        $dulce = $this->teacher('DULCE', 2, [1 => [9]]);
+        $ana = $this->teacher('ANA', 3, [2 => [9]]);
+        app(AvailabilityPlanner::class)->generateWeek($this->school, $this->monday);
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN));
+
+        $trip = Club::create(['school_id' => $this->school->id, 'name' => 'Salida', 'sort_order' => 30, 'is_active' => true,
+            'codes' => [['code' => 'F12', 'levels' => [1, 2], 'color' => 9, 'is_active' => true]]]);
+        Livewire::test(ClubsTab::class, ['schoolId' => $this->school->id])->call('edit', $trip->id)->set('isFieldTrip', true)->call('save')->assertHasNoErrors();
+        $this->assertTrue($trip->fresh()->is_field_trip);
+
+        $page = Livewire::test(ClubSchedule::class)->set('month', '2026-07')->call('add', '2026-07-27', $this->slots[9]->id)
+            ->set('codeKey', $trip->id.'|F12')->set('teacherId', $melissa->id);
+        $this->assertTrue($page->get('isFieldTrip'));
+        // Solo los teachers con esa hora libre (Ana no trabaja el lunes) y sin el principal.
+        $this->assertSame([$dulce->id], array_keys($page->get('extraTeacherOptions')));
+        $page->set('classroomId', $this->audiovisual->id)->set('extraTeacherIds', [(string) $dulce->id])->call('save')->assertHasErrors('maxStudents')
+            ->set('maxStudents', 1)->call('save')->assertHasErrors('maxStudents')
+            ->set('maxStudents', 25)->call('save')->assertHasNoErrors();
+
+        $session = ClubSession::sole();
+        $this->assertSame([25, [$dulce->id]], [$session->max_students, $session->extraTeachers->pluck('id')->all()]);
+        $this->assertSame($session->id, TeacherAvailability::where('teacher_id', $dulce->id)->whereDate('date', '2026-07-27')->value('club_session_id'));
+        $this->assertNotContains($ana->id, $session->extraTeachers->pluck('id')->all());
+
+        // El resumen por teacher también suma la hora de Dulce.
+        $this->withFilters(ClubSchedule::class, ['month' => '2026-07', 'summaryTab' => 'teacher'])->get(route('clubs.schedule'))->assertOk()
+            ->assertSee('DULCE')->assertSee(__('clubs.field_trip.max_short', ['max' => 25]));
+
+        Livewire::test(ClubSchedule::class)->set('month', '2026-07')->call('edit', $session->id)
+            ->assertSet('maxStudents', 25)->assertSet('extraTeacherIds', [(string) $dulce->id]);
+    }
 }

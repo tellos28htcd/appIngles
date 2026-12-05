@@ -42,6 +42,7 @@ return [
         'relocated' => 'Cambió de aula (su teacher ya no da esa hora)',
         'makeup' => 'Reposición con el mismo teacher',
         'slot_changed' => 'Cambió de hora',
+        'teacher_changed' => 'Cambió de teacher (Field Trip)',
     ],
 
     'moved' => [
@@ -172,6 +173,8 @@ return [
         'slot_hint' => 'Cambia la reservación a otra hora de este día (conserva su actividad); el aula se asigna sola en la nueva hora.',
         'slot_hint_club' => 'Para pasar el club a otra hora de este día, elige la hora y abajo el club (o la actividad) de esa hora.',
         'choose_club' => 'Elige el club (o la actividad) de la nueva hora.',
+        'field_trip_teacher' => 'Teacher del Field Trip',
+        'field_trip_teacher_hint' => 'Cada teacher atiende a su grupo en su aula y califica a sus alumnos; solo grupos con lugar.',
     ],
     'makeup' => [
         'toggle' => 'Reponer con el mismo teacher (:teacher)',
@@ -280,6 +283,7 @@ return [
         'max_clubs' => 'Llegó al máximo de :max clubs por día.',
         'club_not_allowed' => 'Ese club no corresponde a su nivel o avance.',
         'full' => 'Ya no hay lugar a esa hora.',
+        'field_trip_group_full' => 'El grupo de ese teacher ya está lleno en el Field Trip.',
         'excluded_teacher' => 'El alumno no quiere hacer prácticas con :teacher (expediente).',
         'no_activity' => 'No se encontró su siguiente actividad: revisa el punto de inicio de su ficha.',
         'option' => 'Elige una opción disponible.',

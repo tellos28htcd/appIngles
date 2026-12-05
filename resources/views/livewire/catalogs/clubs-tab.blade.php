@@ -20,6 +20,9 @@
                             <tr wire:key="club-{{ $club->id }}" @class(['hover:bg-surface', 'opacity-60' => ! $club->is_active])>
                                 <td class="px-4 py-2 md:px-5">
                                     <span class="font-semibold">{{ $club->name }}</span>
+                                    @if ($club->is_field_trip)
+                                        <x-ui.badge variant="info" class="ml-1">{{ __('catalogs.clubs.field_trip') }}</x-ui.badge>
+                                    @endif
                                     @if ($club->description)
                                         <span class="block text-xs text-ink-500">{{ $club->description }}</span>
                                     @endif
@@ -58,6 +61,7 @@
     <x-ui.modal wire:model="editing" size="md" :title="__($clubId ? 'catalogs.clubs.edit' : 'catalogs.clubs.add')">
         <x-ui.input name="name" :label="__('catalogs.fields.name')" wire:model="name" maxlength="100" required />
         <x-ui.input name="description" :label="__('catalogs.fields.description')" wire:model="description" maxlength="255" />
+        <x-ui.toggle name="isFieldTrip" :label="__('catalogs.clubs.field_trip')" :description="__('catalogs.clubs.field_trip_hint')" wire:model="isFieldTrip" />
         <fieldset class="flex flex-col gap-2">
             <legend class="mb-1 text-sm font-semibold text-ink-900">{{ __('catalogs.clubs.hours_by_level') }}</legend>
             <p class="text-[13px] text-ink-500">{{ __('catalogs.clubs.hours_hint') }}</p>

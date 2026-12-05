@@ -58,6 +58,8 @@ use Throwable;
  * - Por día: máximo de prácticas (Mi Instituto) y de prácticas según la asistencia de los últimos
  *   7 días (≥ 0.8 o sin historial: 2; menos: 1). Los clubs no cuentan en ese límite.
  * - Presentación en club: una sola por club.
+ * - Field Trip: cupo = máximo de alumnos del club programado, repartido entre sus teachers (cada uno en su aula y
+ *   califica a los suyos); lleno, el alumno entra a la lista de espera del club. Recepción cambia el teacher.
  * - Cada práctica lleva la actividad que le toca (LLA) según la ruta de avance.
  * - Un teacher con cargo de Coordinador no recibe alumnos a la hora de una Evaluación de Club.
  * - En prácticas, el alumno no se acomoda con los teachers que excluyó en su expediente (hasta 3).
@@ -584,11 +586,164 @@ final class AgendaService
 
     private function clubCapacity(School $school, ClubSession $club): int
     {
+        if ($club->loadMissing('club')->isFieldTrip() && $club->max_students) {
+            return max(1, (int) $club->max_students);
+        }
+
         if ($club->modality === ClubModality::Online && $school->online_club_capacity) {
             return max(1, (int) $school->online_club_capacity);
         }
 
         return max(1, (int) ($club->classroom?->capacity ?: $school->session_capacity ?: 1));
+    }
+
+    /**
+     * Teacher del Field Trip con lugar en su grupo (en orden: el principal y luego los adicionales) y su aula; null si
+     * todos los grupos están llenos. Con $teacherId, solo ese teacher.
+     *
+     * @return array{teacher_id: int, classroom_id: ?int}|null
+     */
+    private function fieldTripSeat(ClubSession $club, ?int $exceptBookingId = null, ?int $teacherId = null): ?array
+    {
+        $taken = $this->fieldTripTaken($club, $exceptBookingId);
+
+        foreach ($club->loadMissing(['club', 'extraTeachers'])->quotas() as $id => $quota) {
+            if (($teacherId === null || $teacherId === $id) && ($taken[$id] ?? 0) < $quota) {
+                return ['teacher_id' => $id, 'classroom_id' => $this->fieldTripRoom($club, $id)];
+            }
+        }
+
+        return null;
+    }
+
+    /** Alumnos con lugar en el Field Trip por teacher. @return Collection<int, int> */
+    private function fieldTripTaken(ClubSession $club, ?int $exceptBookingId = null): Collection
+    {
+        return Booking::withoutGlobalScope('school')->where('club_session_id', $club->id)->active()->where('is_waitlist', false)
+            ->when($exceptBookingId !== null, fn ($query) => $query->whereKeyNot($exceptBookingId))
+            ->pluck('teacher_id')->countBy();
+    }
+
+    /** Aula de un teacher del Field Trip: el principal, la del club (audiovisual); los demás, la suya a esa hora en el panel. */
+    private function fieldTripRoom(ClubSession $club, int $teacherId): ?int
+    {
+        if ($teacherId === (int) $club->teacher_id) {
+            return $club->classroom_id;
+        }
+
+        return TeacherAvailability::withoutGlobalScope('school')->where('club_session_id', $club->id)->where('teacher_id', $teacherId)->value('classroom_id');
+    }
+
+    /**
+     * Teachers del Field Trip para cambiar el de una reservación (Recepción o Administración): cada uno con los lugares
+     * libres de su grupo; el actual siempre sale.
+     *
+     * @return array<int, array{teacher: string, free: int, quota: int}>
+     */
+    public function fieldTripTeacherChoices(Booking $booking): array
+    {
+        $club = $booking->club_session_id ? ClubSession::withoutGlobalScope('school')->with(['club', 'extraTeachers'])->find($booking->club_session_id) : null;
+
+        if ($club === null || ! $club->isFieldTrip()) {
+            return [];
+        }
+
+        $taken = $this->fieldTripTaken($club, $booking->id);
+        $names = Teacher::withoutGlobalScope('school')->whereKey($club->teacherIds())->get()->keyBy('id');
+
+        return collect($club->quotas())->mapWithKeys(fn (int $quota, int $id) => [$id => [
+            'teacher' => (string) $names->get($id)?->panelName(), 'free' => max(0, $quota - ($taken[$id] ?? 0)), 'quota' => $quota,
+        ]])->all();
+    }
+
+    /** Recepción o Administración cambian el teacher de un alumno del Field Trip (a un grupo con lugar). */
+    public function changeFieldTripTeacher(Booking $booking, int $teacherId, ?User $user): Booking
+    {
+        abort_unless($booking->canBeChanged() && ! $booking->is_waitlist, 422);
+        $choices = $this->fieldTripTeacherChoices($booking);
+        abort_unless(isset($choices[$teacherId]), 404);
+
+        if ($teacherId === (int) $booking->teacher_id) {
+            return $booking;
+        }
+
+        return DB::transaction(function () use ($booking, $teacherId, $user): Booking {
+            $club = ClubSession::withoutGlobalScope('school')->with(['club', 'extraTeachers'])->lockForUpdate()->findOrFail($booking->club_session_id);
+            $seat = $this->fieldTripSeat($club, $booking->id, $teacherId)
+                ?? throw ValidationException::withMessages(['booking' => __('agenda.validation.field_trip_group_full')]);
+            $booking->loadMissing(['student', 'teacher']);
+            $before = (string) $booking->teacher?->panelName();
+
+            $booking->update(['teacher_id' => $seat['teacher_id'], 'classroom_id' => $seat['classroom_id']]);
+            $booking->unsetRelation('teacher')->unsetRelation('classroom');
+            $this->log($booking, 'teacher_changed', mb_substr($before.' → '.$booking->teacher?->panelName(), 0, 255), $user);
+
+            return $booking;
+        });
+    }
+
+    /**
+     * Field Trip cambiado (teachers o máximo): los alumnos se vuelven a repartir. Cada quien se queda con su teacher si
+     * su grupo aún tiene lugar; los demás pasan al primer grupo con lugar y, si ya no cabe nadie, a la lista de espera.
+     * Después pasan los de la lista de espera que quepan.
+     */
+    public function redistributeFieldTrip(School $school, ClubSession $club, ?User $user = null): void
+    {
+        $club->loadMissing(['club', 'extraTeachers']);
+        $quotas = $club->quotas();
+        $count = array_fill_keys(array_keys($quotas), 0);
+        $bookings = Booking::withoutGlobalScope('school')->where('club_session_id', $club->id)->active()->where('is_waitlist', false)
+            ->with('student')->orderBy('created_at')->orderBy('id')->get();
+        $pending = [];
+
+        foreach ($bookings as $booking) {
+            $teacherId = (int) $booking->teacher_id;
+
+            if (isset($quotas[$teacherId]) && $count[$teacherId] < $quotas[$teacherId]) {
+                $count[$teacherId]++;
+                $room = $this->fieldTripRoom($club, $teacherId);
+                $booking->classroom_id !== $room && $booking->update(['classroom_id' => $room]);
+
+                continue;
+            }
+
+            $pending[] = $booking;
+        }
+
+        foreach ($pending as $booking) {
+            $teacherId = collect($quotas)->keys()->first(fn (int $id) => $count[$id] < $quotas[$id]);
+
+            if ($teacherId === null) {
+                $booking->update(['teacher_id' => null, 'classroom_id' => null, 'is_waitlist' => true]);
+                $this->log($booking, 'waitlisted', $booking->placeLabel(), $user);
+
+                continue;
+            }
+
+            $count[$teacherId]++;
+            $before = (string) Teacher::withoutGlobalScope('school')->find($booking->teacher_id)?->panelName();
+            $booking->update(['teacher_id' => $teacherId, 'classroom_id' => $this->fieldTripRoom($club, $teacherId)]);
+            $this->log($booking, 'teacher_changed', mb_substr($before.' → '.Teacher::withoutGlobalScope('school')->find($teacherId)?->panelName(), 0, 255), $user);
+        }
+
+        if ($club->slot) {
+            $this->fillFromWaitlist($school, $club->date, $club->slot, $user);
+        }
+    }
+
+    /** Pasa a un alumno de la lista de espera del Field Trip al grupo de un teacher con lugar. */
+    private function seatFromClubWaitlist(Booking $booking): bool
+    {
+        $club = ClubSession::withoutGlobalScope('school')->with(['club', 'extraTeachers'])->find($booking->club_session_id);
+        $seat = $club !== null && $club->isFieldTrip() ? $this->fieldTripSeat($club, $booking->id) : null;
+
+        if ($seat === null) {
+            return false;
+        }
+
+        $booking->fill([...$seat, 'is_waitlist' => false]);
+
+        return true;
     }
 
     /** Lugares libres en un club. */
@@ -755,12 +910,14 @@ final class AgendaService
             }
 
             // El club de esa hora sale siempre; si no le toca (nivel, lección o lleno), deshabilitado con el motivo.
+            // El Field Trip lleno admite lista de espera (pasa solo cuando se libera un lugar).
             foreach ($clubs->where('schedule_slot_id', $slot->id) as $club) {
                 $seats = $this->clubFreeSeats($school, $club);
-                $blocked = $this->clubBlockReason($school, $club, $step, $path, $student) ?? ($seats > 0 ? null : __('agenda.blocked.full'));
+                $waitlist = $seats < 1 && $club->isFieldTrip();
+                $blocked = $this->clubBlockReason($school, $club, $step, $path, $student) ?? ($seats > 0 || $waitlist ? null : __('agenda.blocked.full'));
 
                 $options[] = ['kind' => BookingKind::Club->value, 'modality' => $club->modality->value, 'club_session_id' => $club->id,
-                    'label' => __('agenda.option_club', ['code' => $club->code, 'name' => $club->club?->name]), 'free' => $seats, 'waitlist' => false, 'blocked' => $blocked];
+                    'label' => __('agenda.option_club', ['code' => $club->code, 'name' => $club->club?->name]), 'free' => $seats, 'waitlist' => $waitlist, 'blocked' => $blocked];
             }
 
             if ($byReception) {
@@ -903,11 +1060,23 @@ final class AgendaService
             if ($club === null || ($kind === BookingKind::Club && ! $this->clubAllows($school, $club, $this->nextActivity($student, $path), $path, $student))) {
                 $fail('club_not_allowed');
             }
-            if ($this->clubFreeSeats($school, $club) < 1) {
-                $fail('full');
-            }
             if ($kind === BookingKind::ClubPresentation && $this->clubPresentationTaken($club, $booking->id)) {
                 $fail('club_presentation_taken');
+            }
+
+            // Field Trip: el alumno va al grupo de un teacher con lugar; lleno, a la lista de espera del club.
+            if ($club->isFieldTrip()) {
+                $seat = $this->fieldTripSeat($club, $booking->exists ? $booking->id : null);
+                ($seat === null && $kind !== BookingKind::Club) && $fail('full');
+                $booking->fill(['club_session_id' => $club->id, 'modality' => $club->modality, 'teacher_id' => $seat['teacher_id'] ?? null,
+                    'classroom_id' => $seat['classroom_id'] ?? null, 'is_waitlist' => $seat === null]);
+                $kind === BookingKind::ClubPresentation && $this->fillPresentation($student, $path, $booking, $fail);
+
+                return;
+            }
+
+            if ($this->clubFreeSeats($school, $club) < 1) {
+                $fail('full');
             }
 
             $booking->fill(['club_session_id' => $club->id, 'modality' => $club->modality, 'teacher_id' => $club->teacher_id, 'classroom_id' => $club->classroom_id]);
@@ -1378,6 +1547,9 @@ final class AgendaService
             $school = School::findOrFail($booking->school_id);
             $this->rebalance($school, $booking->date, $booking->slot, $user);
             $fillWaitlist && $this->fillFromWaitlist($school, $booking->date, $booking->slot, $user);
+        } elseif ($booking->club_session_id !== null && ! $booking->is_waitlist && $booking->slot) {
+            // Se liberó un lugar en el Field Trip: pasa el primero de su lista de espera.
+            $this->fillFromWaitlist(School::findOrFail($booking->school_id), $booking->date, $booking->slot, $user);
         }
     }
 
@@ -1398,7 +1570,12 @@ final class AgendaService
         $promoted = [];
 
         foreach ($waiting as $booking) {
-            if (! $this->placeSession($school, $booking, $date, $slot, allowWaitlist: false)) {
+            // La del Field Trip espera lugar en su club; las demás, un aula de práctica.
+            $placed = $booking->club_session_id !== null
+                ? $this->seatFromClubWaitlist($booking)
+                : $this->placeSession($school, $booking, $date, $slot, allowWaitlist: false);
+
+            if (! $placed) {
                 continue;
             }
             $booking->save();
@@ -1453,7 +1630,7 @@ final class AgendaService
     public function waitlistProposals(School $school, CarbonInterface $date): Collection
     {
         return Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
-            ->active()->where('is_waitlist', true)->with(['student', 'slot'])->orderBy('created_at')->get()
+            ->active()->where('is_waitlist', true)->whereNull('club_session_id')->with(['student', 'slot'])->orderBy('created_at')->get()
             ->filter(fn (Booking $booking) => $booking->slot && $this->freeSessionCells($school, $date, $booking->slot)->isNotEmpty())
             ->unique('schedule_slot_id')->values();
     }
@@ -1464,7 +1641,11 @@ final class AgendaService
         abort_unless($booking->is_waitlist && $booking->status->isActive(), 422);
         $school = School::findOrFail($booking->school_id);
 
-        if (! $this->placeSession($school, $booking, $booking->date, $booking->slot, allowWaitlist: false)) {
+        $placed = $booking->club_session_id !== null
+            ? $this->seatFromClubWaitlist($booking)
+            : $this->placeSession($school, $booking, $booking->date, $booking->slot, allowWaitlist: false);
+
+        if (! $placed) {
             throw ValidationException::withMessages(['booking' => __('agenda.validation.full')]);
         }
 

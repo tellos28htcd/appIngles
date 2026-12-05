@@ -249,6 +249,7 @@ class CatalogBaseSeeder extends Seeder
                 'sort_order' => $order += 10,
                 'is_active' => true,
                 'codes' => self::CLUB_CODES[$name] ?? [],
+                'is_field_trip' => str_contains(mb_strtolower($name), 'field trip'),
             ]);
 
             if (! $club->wasRecentlyCreated) {

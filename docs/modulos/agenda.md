@@ -161,3 +161,12 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
 - **Aula audiovisual para prácticas:** en Configuración → Aulas, el aula audiovisual tiene el botón "Habilitar para prácticas" (`classrooms.allows_practice`). Habilitada, recibe alumnos de práctica (máximo 5, o el cupo por sesión si es menor), salvo a las horas con un club en esa aula o una reserva para otra actividad.
 - **Cancelada:** en el listado su peso se muestra "—" y no cuenta en la carga del aula; la lista de espera muestra su peso en gris (no cuenta hasta tener aula).
 - **Horas Coordinador en la agenda:** lo programado en Horas Coordinador aparece en el calendario semanal (en la celda de su día y hora: actividad, club evaluado y teacher; la Evaluación de Club en el pastel de su club) y en el listado del día (bloque "Horas Coordinador"). Solo lo ven Administrador de escuela, Recepción, Teacher y Coordinador académico (`BookingPolicy::viewCoordination`); el alumno no lo ve (Mi agenda no lo muestra).
+
+## Field Trip (5-dic-2026)
+- Cupo = máximo de alumnos del Field Trip programado, repartido entre sus teachers (ver docs/modulos/clubs-programacion.md).
+- Al reservar, el alumno va al primer grupo con lugar (principal y luego los otros, en su orden), con el aula de ese teacher.
+  Lleno, el club sale con "Lista de espera" y el alumno entra a la **lista de espera del club**; cuando se libera un lugar
+  (cancelación, cambio de actividad o se sube el máximo) pasa solo, con aviso, como en prácticas.
+- **Cambio de teacher:** en "Cambiar reservación", Recepción y Administración eligen el teacher del alumno (solo grupos
+  con lugar). Queda en el historial ("Cambió de teacher (Field Trip)"). En los demás tipos el teacher no se elige.
+- Cada teacher califica a sus alumnos (Calificaciones filtra por el teacher de la reservación).

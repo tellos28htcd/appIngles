@@ -113,6 +113,9 @@ class AgendaDay extends Component
     /** Otra actividad de esa hora ("hora|tipo|modalidad|club"); vacío = la misma. */
     public string $editActivity = '';
 
+    /** Field Trip: teacher (grupo) del alumno; solo Recepción y Administración lo cambian. */
+    public ?int $editTeacherId = null;
+
     /** Alumno correcto (si se reservó al alumno equivocado). */
     public ?int $editStudentId = null;
 
@@ -469,6 +472,7 @@ class AgendaDay extends Component
         $this->editRoomId = ! $booking->is_waitlist && isset($choices[$booking->classroom_id]) ? $booking->classroom_id : null;
         $this->editWaitingId = null;
         $this->editActivity = '';
+        $this->editTeacherId = $booking->teacher_id;
         $this->editStudentId = $booking->student_id;
         $this->editSearch = '';
         $this->editReasonId = $this->reasons()->first(fn (CancellationReason $reason) => $reason->attendance === AttendanceEffect::Absent)?->id;
@@ -494,6 +498,12 @@ class AgendaDay extends Component
                 $booking = $agenda->changeSlot($booking, $newSlot, auth()->user(), $this->duringClass());
             } else {
                 $booking = $agenda->change($booking, $this->editRoomId, null, auth()->user());
+
+                // Field Trip: otro teacher (otro grupo con lugar).
+                if ($booking->club_session_id !== null && $this->editTeacherId !== null && $this->editTeacherId !== $booking->teacher_id) {
+                    $this->authorize('changeActivity', Booking::class);
+                    $booking = $agenda->changeFieldTripTeacher($booking, $this->editTeacherId, auth()->user());
+                }
             }
 
             // 2) Alumno equivocado: se corrige por el alumno correcto.
@@ -556,14 +566,14 @@ class AgendaDay extends Component
      * Ventana de edición: aulas disponibles a esa hora (con lugar, más la actual), cada una con el teacher
      * que da la clase ahí; el teacher no se elige, sale del aula.
      *
-     * @return array{rooms: array<int, string>, choices: array<int, array<string, mixed>>, waiting: Collection<int, Booking>, activities: array<int, array<string, mixed>>, student: ?Student, booking: ?Booking}
+     * @return array{rooms: array<int, string>, choices: array<int, array<string, mixed>>, waiting: Collection<int, Booking>, activities: array<int, array<string, mixed>>, teachers: array<int, string>, student: ?Student, booking: ?Booking}
      */
     private function editData(): array
     {
         $booking = $this->editingId ? Booking::query()->with(['slot', 'clubSession', 'student'])->find($this->editingId) : null;
 
         if ($booking === null) {
-            return ['rooms' => [], 'choices' => [], 'waiting' => collect(), 'activities' => [], 'student' => null, 'booking' => null];
+            return ['rooms' => [], 'choices' => [], 'waiting' => collect(), 'activities' => [], 'teachers' => [], 'student' => null, 'booking' => null];
         }
 
         $choices = $booking->kind === BookingKind::Session ? app(AgendaService::class)->roomChoices($booking) : [];
@@ -578,6 +588,11 @@ class AgendaDay extends Component
                 ->map(fn (array $hour) => [...$hour, 'options' => array_values(array_filter($hour['options'], fn (array $item) => $hour['slot']->id !== $booking->schedule_slot_id || ! ($item['kind'] === $booking->kind->value
                     && $item['club_session_id'] === $booking->club_session_id && ($item['kind'] === BookingKind::Club->value || $item['modality'] === $booking->modality->value))))])
                 ->filter(fn (array $hour) => $hour['options'] !== [])->values()->all(),
+            // Field Trip: sus teachers, cada uno con los lugares libres de su grupo.
+            'teachers' => $booking->club_session_id !== null && ! $booking->is_waitlist
+                ? collect(app(AgendaService::class)->fieldTripTeacherChoices($booking))
+                    ->map(fn (array $item) => $item['teacher'].' ('.trans_choice('agenda.seats', $item['free']).')')->all()
+                : [],
             'student' => Student::query()->find($this->editStudentId),
             'rooms' => collect($choices)->map(fn (array $room) => $room['label'].($room['teacher'] !== '' ? ' · '.$room['teacher'] : '')
                 .' ('.trans_choice('agenda.seats', $room['free']).')')->all(),

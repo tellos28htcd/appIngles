@@ -3,6 +3,7 @@
 namespace Tests\Feature\Agenda;
 
 use App\Actions\Agenda\AgendaService;
+use App\Actions\Clubs\ScheduleClub;
 use App\Actions\Kardex\KardexService;
 use App\Actions\Kardex\PresentationService;
 use App\Actions\Teachers\AvailabilityPlanner;
@@ -1878,5 +1879,60 @@ class AgendaTest extends TestCase
         Livewire::test(MyAgenda::class)->call('shiftWeek', 1)->assertOk()
             ->assertDontSee('Evaluación de Club')->assertDontSee('Programación de Clubs')->assertDontSee(__('agenda.coordination.title'))
             ->assertDontSee('coordinationChip');
+    }
+
+    public function test_a_field_trip_splits_its_students_among_its_teachers_with_a_waitlist(): void
+    {
+        $this->actingAs($this->user(Role::RECEPTION));
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        $audiovisual = Classroom::create(['school_id' => $this->school->id, 'name' => 'AV', 'capacity' => 10, 'is_club_room' => true, 'is_active' => true]);
+        $club = Club::create(['school_id' => $this->school->id, 'name' => 'Field Trip Club', 'sort_order' => 10, 'is_active' => true, 'is_field_trip' => true,
+            'codes' => [['code' => 'F12', 'levels' => [1, 2], 'color' => 9, 'is_active' => true]]]);
+        $data = ['club_id' => $club->id, 'code' => 'F12', 'teacher_id' => $melissa->id, 'date' => self::MONDAY, 'schedule_slot_id' => $this->slots[9]->id,
+            'modality' => 'in_person', 'max_students' => 3, 'extra_teacher_ids' => [$dulce->id]];
+        $session = app(ScheduleClub::class)->save($this->school, $data);
+
+        // Cada teacher da el Field Trip en su aula: el principal en la audiovisual y Dulce en la suya (ya no recibe prácticas).
+        $this->assertSame($session->id, TeacherAvailability::where('teacher_id', $dulce->id)->where('schedule_slot_id', $this->slots[9]->id)->value('club_session_id'));
+        $this->assertSame([$melissa->id => 1, $dulce->id => 2], $session->load('club', 'extraTeachers')->quotas());
+        $this->assertSame([8, 8, 9], ClubSession::split(25, 3));
+
+        // 3 de máximo: 1 con Melissa y 2 con Dulce (en el aula de Dulce); el cuarto, a la lista de espera del club.
+        $students = collect(range(1, 4))->map(fn () => $this->student());
+        foreach ($students as $student) {
+            $this->receptionBooks($student, 9, 'club', 'in_person', $session->id)->assertDispatched('toast', type: $student->is($students->last()) ? 'warning' : 'success');
+        }
+        $bookings = Booking::with(['student', 'slot'])->orderBy('id')->get();
+        $this->assertSame([$melissa->id, $dulce->id, $dulce->id, null], $bookings->pluck('teacher_id')->all());
+        $this->assertSame([$audiovisual->id, $this->rooms[1]->id, $this->rooms[1]->id, null], $bookings->pluck('classroom_id')->all());
+        $this->assertTrue($bookings[3]->is_waitlist);
+
+        // Recepción cambia el teacher solo a un grupo con lugar.
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $bookings[1]->id);
+        $this->assertSame([$melissa->id, $dulce->id], array_keys($page->viewData('edit')['teachers']));
+        $page->set('editTeacherId', $melissa->id)->call('saveChange')->assertDispatched('toast', type: 'error', message: __('agenda.validation.field_trip_group_full'));
+
+        // Se cancela el de Melissa: el de la lista de espera pasa a su grupo; luego Recepción pasa a uno de Dulce con Melissa al subir el máximo.
+        app(AgendaService::class)->cancel($bookings[0], $this->reasons['notice'], null);
+        $this->assertSame([false, $melissa->id, $audiovisual->id], [$bookings[3]->refresh()->is_waitlist, $bookings[3]->teacher_id, $bookings[3]->classroom_id]);
+
+        // El máximo no baja de los registrados; al subirlo, los grupos se reparten de nuevo (2 y 2).
+        try {
+            app(ScheduleClub::class)->save($this->school, [...$data, 'max_students' => 2], $session);
+            $this->fail('Debió rechazar un máximo menor a los registrados.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('maxStudents', $exception->errors());
+        }
+        app(ScheduleClub::class)->save($this->school, [...$data, 'max_students' => 4], $session->refresh());
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $bookings[1]->id)
+            ->set('editTeacherId', $melissa->id)->call('saveChange')->assertDispatched('toast', type: 'success');
+        $this->assertSame([$melissa->id, $audiovisual->id], [$bookings[1]->refresh()->teacher_id, $bookings[1]->classroom_id]);
+        $this->assertContains('teacher_changed', $bookings[1]->events()->pluck('event')->all());
+
+        // Sin Dulce, sus alumnos pasan al grupo con lugar (o a la lista de espera si ya no caben).
+        app(ScheduleClub::class)->save($this->school, [...$data, 'max_students' => 3, 'extra_teacher_ids' => []], $session->refresh());
+        $active = Booking::where('club_session_id', $session->id)->active()->get();
+        $this->assertSame(3, $active->where('is_waitlist', false)->where('teacher_id', $melissa->id)->count());
+        $this->assertNull(TeacherAvailability::where('teacher_id', $dulce->id)->where('schedule_slot_id', $this->slots[9]->id)->value('club_session_id'));
     }
 }

@@ -2,8 +2,10 @@
 
 namespace App\Actions\Clubs;
 
+use App\Actions\Agenda\AgendaService;
 use App\Actions\Teachers\AvailabilityPlanner;
 use App\Enums\ClubModality;
+use App\Models\Booking;
 use App\Models\Classroom;
 use App\Models\ClassroomClosure;
 use App\Models\Club;
@@ -22,7 +24,9 @@ use Illuminate\Validation\ValidationException;
  * - ocupa un aula "para clubs" activa, libre y sin reserva para otra actividad: el presencial,
  *   un aula audiovisual física; el en línea, cualquier aula virtual. A la misma hora caben tantos clubs
  *   presenciales como aulas físicas y tantos en línea como aulas virtuales (cada uno con su teacher);
- * - no hay clubs en días festivos.
+ * - no hay clubs en días festivos;
+ * - Field Trip: lleva un máximo de alumnos y puede llevar otros teachers (disponibles a esa hora), cada uno en su aula;
+ *   los alumnos se reparten entre ellos y el máximo no puede quedar por debajo de los ya registrados.
  * Después se recalcula el día en el panel: esa hora del teacher deja de servir para clases normales.
  */
 final class ScheduleClub
@@ -74,7 +78,7 @@ final class ScheduleClub
     }
 
     /**
-     * @param  array{club_id: int, code: string, teacher_id: int, date: string, schedule_slot_id: int, modality: string, classroom_id?: ?int, repeats?: bool}  $data
+     * @param  array{club_id: int, code: string, teacher_id: int, date: string, schedule_slot_id: int, modality: string, classroom_id?: ?int, repeats?: bool, max_students?: ?int, extra_teacher_ids?: list<int>}  $data
      */
     public function save(School $school, array $data, ?ClubSession $session = null, ?int $userId = null): ClubSession
     {
@@ -89,7 +93,10 @@ final class ScheduleClub
         $room = $this->room($school, $data, $date, $slot, $session);
         $previousDate = $session?->date?->toDateString();
 
-        return DB::transaction(function () use ($school, $data, $session, $userId, $room, $date, $previousDate): ClubSession {
+        $fieldTrip = (bool) Club::withoutGlobalScope('school')->find($data['club_id'])?->is_field_trip;
+        $extraTeacherIds = $fieldTrip ? $this->extraTeacherIds($data) : [];
+
+        return DB::transaction(function () use ($school, $data, $session, $userId, $room, $date, $previousDate, $fieldTrip, $extraTeacherIds): ClubSession {
             $session ??= new ClubSession(['school_id' => $school->id, 'user_id' => $userId]);
             $session->fill([
                 'club_id' => $data['club_id'],
@@ -100,11 +107,21 @@ final class ScheduleClub
                 'schedule_slot_id' => $data['schedule_slot_id'],
                 'modality' => ClubModality::from($data['modality']),
                 'repeats' => (bool) ($data['repeats'] ?? false),
+                'max_students' => $fieldTrip ? (int) $data['max_students'] : null,
             ])->save();
+
+            $session->extraTeachers()->sync(collect($extraTeacherIds)->values()
+                ->mapWithKeys(fn (int $teacherId, int $index) => [$teacherId => ['school_id' => $school->id, 'sort_order' => $index + 1]])->all());
+            $session->unsetRelation('extraTeachers')->unsetRelation('club');
 
             $this->refresh($school, $date->toDateString());
             if ($previousDate !== null && $previousDate !== $date->toDateString()) {
                 $this->refresh($school, $previousDate);
+            }
+
+            // Field Trip editado: sus alumnos se vuelven a repartir entre los teachers que quedaron.
+            if ($fieldTrip) {
+                app(AgendaService::class)->redistributeFieldTrip($school, $session);
             }
 
             return $session;
@@ -132,6 +149,10 @@ final class ScheduleClub
         $code = $club?->codeInfo((string) ($data['code'] ?? ''));
         $modality = ClubModality::tryFrom((string) ($data['modality'] ?? '')) ?? ClubModality::InPerson;
 
+        if ($club?->is_field_trip && $code !== null && $slot !== null && ($fieldTripProblem = $this->fieldTripProblem($school, $data, $date, $slot, $session)) !== null) {
+            return $fieldTripProblem;
+        }
+
         return match (true) {
             $code === null || ! ($code['is_active'] ?? true) => ['code', __('clubs.validation.code')],
             $slot === null || ! $this->planner->slotAppliesOn($slot, $date->dayOfWeekIso) => ['slot', __('clubs.validation.slot')],
@@ -142,6 +163,36 @@ final class ScheduleClub
             ! empty($data['classroom_id']) && ! $this->freeRooms($school, $date, $slot, $modality, $session?->id)->contains('id', (int) $data['classroom_id']) => ['classroomId', __('clubs.validation.room_taken')],
             default => null,
         };
+    }
+
+    /**
+     * Field Trip: máximo de alumnos (al menos uno por teacher y no menos de los ya registrados) y teachers adicionales
+     * disponibles a esa hora.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{0: string, 1: string}|null
+     */
+    private function fieldTripProblem(School $school, array $data, CarbonImmutable $date, ScheduleSlot $slot, ?ClubSession $session): ?array
+    {
+        $extra = $this->extraTeacherIds($data);
+        $max = (int) ($data['max_students'] ?? 0);
+        $available = $this->planner->availableTeacherIds($school, $date, $slot, $session?->id);
+        $registered = $session === null ? 0 : Booking::withoutGlobalScope('school')->where('club_session_id', $session->id)->active()->where('is_waitlist', false)->count();
+
+        return match (true) {
+            $max < 1 => ['maxStudents', __('clubs.validation.max_students')],
+            $max < count($extra) + 1 => ['maxStudents', __('clubs.validation.max_per_teacher', ['teachers' => count($extra) + 1])],
+            $max < $registered => ['maxStudents', __('clubs.validation.max_below_registered', ['count' => $registered])],
+            in_array((int) ($data['teacher_id'] ?? 0), $extra, true) => ['extraTeacherIds', __('clubs.validation.extra_is_main')],
+            collect($extra)->contains(fn (int $id) => ! in_array($id, $available, true)) => ['extraTeacherIds', __('clubs.validation.extra_teacher')],
+            default => null,
+        };
+    }
+
+    /** @param array<string, mixed> $data @return list<int> */
+    private function extraTeacherIds(array $data): array
+    {
+        return collect($data['extra_teacher_ids'] ?? [])->map(fn ($id) => (int) $id)->filter()->unique()->values()->all();
     }
 
     /** Aula elegida o la primera audiovisual libre. @param array<string, mixed> $data */

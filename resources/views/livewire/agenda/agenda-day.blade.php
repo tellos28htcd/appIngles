@@ -354,6 +354,13 @@
                     @endif
                 @endif
 
+                {{-- Field Trip: el teacher (grupo) del alumno lo eligen Recepción y Administración. --}}
+                @if ($edit['teachers'] !== [] && $editActivity === '' && (int) $editSlotId === $edit['booking']->schedule_slot_id)
+                    @can('changeActivity', \App\Models\Booking::class)
+                        <x-ui.select name="editTeacherId" :label="__('agenda.edit.field_trip_teacher')" :options="$edit['teachers']" :hint="__('agenda.edit.field_trip_teacher_hint')" wire:model="editTeacherId" />
+                    @endcan
+                @endif
+
                 {{-- Pasar el lugar: solo a alumnos de la lista de espera de ese día y hora. --}}
                 <div class="flex flex-col gap-2">
                     <span class="text-sm font-semibold text-ink-700">{{ __('agenda.edit.student') }}</span>

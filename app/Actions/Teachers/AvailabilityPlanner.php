@@ -259,8 +259,12 @@ final class AvailabilityPlanner
 
         // Clubs del día: su hora usa el aula audiovisual y deja de estar disponible para clases normales.
         // Si el teacher del club falta y alguien lo cubre, el club pasa a quien cubre.
-        $clubs = ClubSession::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $day)->get()
-            ->keyBy(fn (ClubSession $session) => $session->teacher_id.'|'.$session->schedule_slot_id);
+        $daySessions = ClubSession::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $day)
+            ->with(['club' => fn ($query) => $query->withoutGlobalScope('school'), 'extraTeachers' => fn ($query) => $query->withoutGlobalScope('school')])->get();
+        $clubs = $daySessions->keyBy(fn (ClubSession $session) => $session->teacher_id.'|'.$session->schedule_slot_id);
+        // Field Trip: los teachers adicionales dan el club en su propia aula (cada uno con su grupo).
+        $fieldTripTeachers = $daySessions->filter(fn (ClubSession $session) => $session->isFieldTrip())
+            ->flatMap(fn (ClubSession $session) => $session->extraTeachers->mapWithKeys(fn (Teacher $teacher) => [$teacher->id.'|'.$session->schedule_slot_id => $session]));
 
         // Actividades del coordinador que ocupan la hora del teacher (Revisión de Planeaciones): sin aula,
         // no sirven para clases ni clubs y en el panel llevan su letra.
@@ -276,7 +280,7 @@ final class AvailabilityPlanner
             $usedClassrooms[$session->schedule_slot_id][$session->classroom_id] = true;
         }
         $now = now();
-        $add = function (int $teacherId, int $slotId, ?int $classroomId, ?int $coveredId = null, ?int $incidentId = null) use (&$rows, &$usedClassrooms, $school, $day, $now, $clubs, $reviews): void {
+        $add = function (int $teacherId, int $slotId, ?int $classroomId, ?int $coveredId = null, ?int $incidentId = null) use (&$rows, &$usedClassrooms, $school, $day, $now, $clubs, $fieldTripTeachers, $reviews): void {
             $review = $reviews->get($teacherId.'|'.$slotId) ?? ($coveredId !== null ? $reviews->get($coveredId.'|'.$slotId) : null);
 
             if ($review !== null) {
@@ -312,10 +316,12 @@ final class AvailabilityPlanner
                 $usedClassrooms[$slotId][$classroomId] = true;
             }
 
+            $fieldTrip = $fieldTripTeachers->get($teacherId.'|'.$slotId) ?? ($coveredId !== null ? $fieldTripTeachers->get($coveredId.'|'.$slotId) : null);
+
             $rows[$teacherId.'|'.$slotId] = [
                 'school_id' => $school->id, 'teacher_id' => $teacherId, 'date' => $day, 'schedule_slot_id' => $slotId,
                 'classroom_id' => $classroomId, 'is_absent' => false, 'held_classroom_id' => null,
-                'covered_teacher_id' => $coveredId, 'teacher_incident_id' => $incidentId, 'club_session_id' => null, 'coordinator_session_id' => null,
+                'covered_teacher_id' => $coveredId, 'teacher_incident_id' => $incidentId, 'club_session_id' => $fieldTrip?->id, 'coordinator_session_id' => null,
                 'created_at' => $now, 'updated_at' => $now,
             ];
         };

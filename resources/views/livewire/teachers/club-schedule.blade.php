@@ -169,6 +169,12 @@
                                                     title="{{ $session->club?->name }} · {{ $session->teacher?->fullName() }} · {{ $session->modality->label() }} · {{ __('clubs.room', ['name' => $session->classroom?->name]) }}{{ $orphan ? ' · '.__('clubs.orphan') : '' }}">
                                                 <span class="text-sm font-extrabold">{{ $session->code }}</span>
                                                 <span class="text-[11px] font-bold uppercase">{{ $session->teacher?->panelName() }}</span>
+                                                @if ($session->isFieldTrip())
+                                                    @foreach ($session->extraTeachers as $extra)
+                                                        <span class="text-[11px] font-bold uppercase">{{ $extra->panelName() }}</span>
+                                                    @endforeach
+                                                    <span class="text-[10px] font-semibold">{{ __('clubs.field_trip.max_short', ['max' => (int) $session->max_students]) }}</span>
+                                                @endif
                                                 <span class="mt-0.5 rounded-full bg-white/90 px-2 text-[10px] font-bold uppercase tracking-wide text-ink-900">{{ $session->modality->label() }}</span>
                                             </button>
                                         @endforeach
@@ -195,10 +201,27 @@
                 {{ $date ? \Illuminate\Support\Str::ucfirst(\Carbon\CarbonImmutable::parse($date)->translatedFormat('l j \d\e F')) : '' }} · {{ $slotLabel }}
             </p>
             @error('slot') <p role="alert" class="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm font-medium text-danger-700">{{ $message }}</p> @enderror
-            <x-ui.select name="codeKey" :label="__('clubs.fields.code')" :options="$this->codeOptions" :placeholder="__('students.select')" wire:model="codeKey" required />
+            <x-ui.select name="codeKey" :label="__('clubs.fields.code')" :options="$this->codeOptions" :placeholder="__('students.select')" wire:model.live="codeKey" required />
             @error('code') <p role="alert" class="-mt-3 text-sm font-medium text-danger-700">{{ $message }}</p> @enderror
             <x-ui.select name="teacherId" :label="__('clubs.fields.teacher')" :options="$this->teacherOptions"
-                         :placeholder="__($this->teacherOptions ? 'students.select' : 'clubs.no_teachers')" :hint="__('clubs.teacher_hint')" wire:model="teacherId" required />
+                         :placeholder="__($this->teacherOptions ? 'students.select' : 'clubs.no_teachers')" :hint="__($this->isFieldTrip ? 'clubs.field_trip.main_hint' : 'clubs.teacher_hint')" wire:model.live="teacherId" required />
+            @if ($this->isFieldTrip)
+                {{-- Field Trip: otros teachers (cada uno en su aula, con su parte de los alumnos) y máximo de alumnos. --}}
+                <fieldset class="flex flex-col gap-2 rounded-lg border border-line p-3">
+                    <legend class="px-1 text-sm font-semibold text-ink-900">{{ __('clubs.field_trip.extra_teachers') }}</legend>
+                    <p class="text-[13px] text-ink-500">{{ __('clubs.field_trip.extra_hint') }}</p>
+                    @forelse ($this->extraTeacherOptions as $id => $name)
+                        <label class="inline-flex items-center gap-2 text-sm" wire:key="extra-{{ $id }}">
+                            <input type="checkbox" value="{{ $id }}" wire:model.live="extraTeacherIds" class="size-4 accent-primary-600"> {{ $name }}
+                        </label>
+                    @empty
+                        <p class="text-sm text-ink-500">{{ __('clubs.no_teachers') }}</p>
+                    @endforelse
+                    @error('extraTeacherIds') <p role="alert" class="text-sm font-medium text-danger-700">{{ $message }}</p> @enderror
+                </fieldset>
+                <x-ui.input name="maxStudents" type="number" min="1" max="999" :label="__('clubs.fields.max_students')" wire:model.live.debounce.400ms="maxStudents" required
+                            :hint="$maxStudents > 0 ? __('clubs.field_trip.split', ['split' => implode(' · ', \App\Models\ClubSession::split((int) $maxStudents, count($extraTeacherIds) + 1))]) : null" />
+            @endif
             <x-ui.choice name="modality" :label="__('clubs.fields.modality')" :options="$modalities" wire:model.live="modality" />
             <x-ui.select name="classroomId" :label="__($modality === 'online' ? 'clubs.fields.virtual_room' : 'clubs.fields.room')" :options="$this->roomOptions"
                          :placeholder="__($this->roomOptions ? 'students.select' : 'clubs.no_free_room')" wire:model="classroomId" wire:key="rooms-{{ $modality }}" required

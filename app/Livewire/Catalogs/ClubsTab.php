@@ -32,6 +32,9 @@ class ClubsTab extends Component
     /** Abreviaturas: [{code, levels: list<string>, color, is_active}]. @var list<array<string, mixed>> */
     public array $codes = [];
 
+    /** Field Trip: al programarlo lleva varios teachers y un máximo de alumnos. */
+    public bool $isFieldTrip = false;
+
     public function mount(?int $schoolId): void
     {
         $this->schoolId = $schoolId;
@@ -47,6 +50,7 @@ class ClubsTab extends Component
         $this->clubId = $club?->id;
         $this->name = (string) $club?->name;
         $this->description = (string) $club?->description;
+        $this->isFieldTrip = (bool) $club?->is_field_trip;
         $this->hours = $this->books->mapWithKeys(fn (Book $book) => [
             (string) $book->id => $club?->books->firstWhere('id', $book->id)?->pivot->hours ?? '',
         ])->all();
@@ -88,6 +92,7 @@ class ClubsTab extends Component
             'codes.*.levels.*' => ['integer', 'min:1', 'max:99'],
             'codes.*.color' => ['required', 'integer', 'between:1,9'],
             'codes.*.is_active' => ['boolean'],
+            'isFieldTrip' => ['boolean'],
         ], attributes: [
             'codes.*.code' => Str::lower(__('catalogs.clubs.code')),
             'codes.*.levels' => Str::lower(__('catalogs.clubs.code_levels')),
@@ -117,7 +122,7 @@ class ClubsTab extends Component
                 'sort_order' => (int) $this->catalog(Club::class)->max('sort_order') + 10,
                 'is_active' => true,
             ]);
-            $club->fill(['name' => trim($data['name']), 'description' => trim((string) $data['description']) ?: null, 'codes' => $codes])->save();
+            $club->fill(['name' => trim($data['name']), 'description' => trim((string) $data['description']) ?: null, 'codes' => $codes, 'is_field_trip' => $data['isFieldTrip']])->save();
 
             $club->books()->sync(collect($data['hours'] ?? [])
                 ->filter(fn ($value) => $value !== null && $value !== '')

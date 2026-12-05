@@ -10,16 +10,17 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /**
  * Club con horas por nivel (book_club.hours) y sus abreviaturas para la programación
- * mensual: [{code: 'C12', levels: [1, 2], color: 1, is_active: true}, …].
+ * mensual: [{code: 'C12', levels: [1, 2], color: 1, is_active: true}, …]. Un club "Field Trip" se programa con
+ * varios teachers y un máximo de alumnos (que se reparten entre ellos).
  */
-#[Fillable(['school_id', 'base_id', 'name', 'description', 'codes', 'sort_order', 'is_active'])]
+#[Fillable(['school_id', 'base_id', 'name', 'description', 'codes', 'is_field_trip', 'sort_order', 'is_active'])]
 class Club extends Model
 {
     use Auditable, BelongsToSchool;
 
     protected function casts(): array
     {
-        return ['is_active' => 'boolean', 'codes' => 'array'];
+        return ['is_active' => 'boolean', 'is_field_trip' => 'boolean', 'codes' => 'array'];
     }
 
     /** @return list<array{code: string, levels: list<int>, color: int, is_active: bool}> */
