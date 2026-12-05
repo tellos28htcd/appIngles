@@ -8,6 +8,7 @@ use App\Enums\BookingKind;
 use App\Livewire\Agenda\Concerns\ChoosesBookingOptions;
 use App\Models\Booking;
 use App\Models\CancellationReason;
+use App\Models\Classroom;
 use App\Models\ScheduleSlot;
 use App\Models\School;
 use App\Models\Student;
@@ -24,8 +25,9 @@ use Livewire\Component;
 
 /**
  * Mi agenda (alumno): calendario semanal sin números de cupo (las horas llenas en tono tenue); clic en una celda
- * para reservar esa hora o "Nueva reservación" para elegir hasta 2 horas de un día. Solo práctica y club, y desde
- * el día siguiente (el mismo día, con Recepción). El sistema le asigna el aula (o la lista de espera). Cancela con
+ * para reservar esa hora o "Nueva reservación" para elegir hasta 2 horas de un día. Solo práctica y club, en los días
+ * que permite Mi Instituto ("Día anterior": desde mañana; "A cualquier hora": hoy y mañana). El sistema le asigna el aula
+ * (o la lista de espera). Cancela con
  * un motivo de su menú. Desde "Agendar club" solo se reservan clubs.
  */
 #[Layout('layouts.app')]
@@ -70,15 +72,16 @@ class MyAgenda extends Component
         }
     }
 
-    /** Clic en una celda del calendario: opciones de esa hora (desde el día siguiente). */
+    /** Clic en una celda del calendario: opciones de esa hora (en los días que permite Mi Instituto). */
     public function openSlot(string $date, int $slotId): void
     {
         $this->authorize('bookOwn', Booking::class);
         $day = CarbonImmutable::parse($date);
         abort_unless($day->startOfWeek(CarbonImmutable::MONDAY)->toDateString() === $this->week, 404);
 
-        if ($day->lte($this->today())) {
-            $this->dispatch('toast', type: 'warning', message: __('agenda.validation.day_before'));
+        $selfBooking = $this->school()->self_booking;
+        if ($selfBooking->studentCanBook() && ! $selfBooking->allowsDay($day, $this->today())) {
+            $this->dispatch('toast', type: 'warning', message: $selfBooking->windowMessage());
 
             return;
         }
@@ -113,7 +116,7 @@ class MyAgenda extends Component
         unset($this->options);
     }
 
-    /** Días de la semana mostrada que el alumno puede agendar (desde mañana, sin festivos). @return list<string> */
+    /** Días de la semana mostrada que el alumno puede agendar (los que permite Mi Instituto, sin festivos). @return list<string> */
     private function bookableDays(): array
     {
         $planner = app(AvailabilityPlanner::class);
@@ -121,7 +124,7 @@ class MyAgenda extends Component
         $days = $planner->days($school, CarbonImmutable::parse($this->week));
         $holidays = $planner->holidays($school, $days);
 
-        return collect($days)->filter(fn (CarbonImmutable $day) => $day->gt($this->today()) && ! isset($holidays[$day->toDateString()]))
+        return collect($days)->filter(fn (CarbonImmutable $day) => $school->self_booking->allowsDay($day, $this->today()) && ! isset($holidays[$day->toDateString()]))
             ->map(fn (CarbonImmutable $day) => $day->toDateString())->values()->all();
     }
 
@@ -231,10 +234,9 @@ class MyAgenda extends Component
                 'session' => ['free' => 0, 'capacity' => 0], 'online' => ['free' => 0, 'capacity' => 0]], $availability);
         }
 
-        // El alumno agenda desde el día siguiente: hoy y antes, como horas pasadas.
-        $tomorrow = $this->today()->addDay()->toDateString();
+        // Los días que el alumno no puede agendar (según Mi Instituto), en tono tenue como horas pasadas.
         foreach ($availability as $at => $cell) {
-            if (explode('|', $at)[0] < $tomorrow) {
+            if (! $school->self_booking->allowsDay(CarbonImmutable::parse(explode('|', $at)[0]), $this->today())) {
                 $availability[$at]['past'] = true;
             }
         }
@@ -243,6 +245,9 @@ class MyAgenda extends Component
 
         return view('livewire.agenda.my-agenda', [
             'bookableDays' => collect($this->bookableDays())->mapWithKeys(fn (string $day) => [$day => Str::ucfirst(CarbonImmutable::parse($day)->translatedFormat('l j \d\e F'))])->all(),
+            'roomNumbers' => Classroom::query()->ofCatalog($school->id)->orderByRaw('CAST(name AS UNSIGNED)')->orderBy('name')->get(['id', 'name'])->values()
+                ->mapWithKeys(fn (Classroom $room, int $index) => [$room->id => ctype_digit((string) $room->name) ? (int) $room->name : $index + 1])->all(),
+            'studentRule' => $school->self_booking->studentRule(),
             'studentReasons' => $this->studentReasons()->pluck('name', 'id')->all(),
             'slotLabel' => $this->slotId ? ScheduleSlot::query()->find($this->slotId)?->range() : null,
             'days' => $days,

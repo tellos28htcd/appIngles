@@ -654,7 +654,8 @@ class AgendaTest extends TestCase
         $entry = KardexEntry::create(['school_id' => $booking->school_id, 'student_id' => $booking->student_id, 'booking_id' => $booking->id, 'kind' => BookingKind::Session,
             'book_id' => $booking->book_id, 'lesson_id' => $booking->lesson_id, 'activity_number' => $booking->activity_number, 'sort_order' => 1, 'points' => 0,
             'grade_id' => $grade->id, 'teacher_id' => $booking->teacher_id, 'user_id' => auth()->id(), 'session_date' => $booking->date]);
-        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertSee(__('agenda.grades_tip.graded'))->assertSeeText($entry->practiceLabel().' · F');
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertSee(__('agenda.grades_tip.graded'))->assertSeeText($entry->practiceLabel().' · F')
+            ->assertSeeHtml('bg-success-600')->assertSeeText(__('agenda.actions.graded'));
 
         // Con asistencia ya no se puede cambiar (no aparece "Cambiar" y la acción se rechaza).
         Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertDontSeeHtml('editBooking('.$booking->id.')')
@@ -712,10 +713,18 @@ class AgendaTest extends TestCase
         Livewire::test(MyAgenda::class)->call('openSlot', self::MONDAY, $this->slots[9]->id)
             ->assertDispatched('toast', type: 'warning', message: __('agenda.validation.day_before'))->assertSet('choosing', null);
 
-        // Aunque Mi Instituto permita "cualquier momento", el alumno reserva desde el día siguiente.
+        // "A cualquier hora del día": hoy y mañana; pasado mañana ya no.
         $this->school->update(['self_booking' => SelfBooking::AnyTime]);
-        $this->assertThrows(fn () => app(AgendaService::class)->book($this->school, Student::where('user_id', $user->id)->sole(), CarbonImmutable::parse(self::MONDAY),
-            $this->slots[9], BookingKind::Session, ClubModality::InPerson, null, $user, byReception: false), ValidationException::class);
+        $student = Student::where('user_id', $user->id)->sole();
+        $book = fn (string $date) => app(AgendaService::class)->book($this->school, $student, CarbonImmutable::parse($date),
+            $this->slots[9], BookingKind::Session, ClubModality::InPerson, null, $user, byReception: false);
+        $this->assertSame(self::MONDAY, $book(self::MONDAY)->date->toDateString());
+        $this->assertTrue(SelfBooking::AnyTime->allowsDay(CarbonImmutable::parse(self::MONDAY)->addDay(), CarbonImmutable::parse(self::MONDAY)));
+        $this->assertThrows(fn () => $book(CarbonImmutable::parse(self::MONDAY)->addDays(2)->toDateString()), ValidationException::class, __('agenda.validation.today_or_tomorrow'));
+
+        Livewire::test(MyAgenda::class)->assertSee(__('agenda.student_rules_any_time'))->assertDontSee('Nueva reservación» puedes')
+            ->call('openSlot', CarbonImmutable::parse(self::MONDAY)->addDays(2)->toDateString(), $this->slots[9]->id)
+            ->assertDispatched('toast', type: 'warning', message: __('agenda.validation.today_or_tomorrow'))->assertSet('choosing', null);
     }
 
     public function test_clubs_use_the_room_capacity_and_the_code_level(): void
@@ -823,10 +832,10 @@ class AgendaTest extends TestCase
         $user = $this->user(Role::STUDENT);
         $student = $this->student($user);
 
-        // El alumno ya no puede (y además solo reserva desde el día siguiente).
+        // El alumno ya no puede: la hora ya empezó.
         $this->actingAs($user);
-        Livewire::test(MyAgenda::class)->call('openSlot', self::MONDAY, $this->slots[9]->id)
-            ->assertDispatched('toast', type: 'warning', message: __('agenda.validation.day_before'));
+        $this->assertThrows(fn () => app(AgendaService::class)->book($this->school, $student, CarbonImmutable::parse(self::MONDAY), $this->slots[9],
+            BookingKind::Session, ClubModality::InPerson, null, $user, byReception: false), ValidationException::class, __('agenda.validation.past'));
 
         $this->actingAs($this->user(Role::RECEPTION));
         $this->receptionBooks($student, 9)->assertDispatched('toast', type: 'success');

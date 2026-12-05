@@ -94,7 +94,9 @@
                                         <td class="whitespace-nowrap px-4 py-1.5 text-right">
                                             {{-- Se califica cuando ya se registró la asistencia en la Agenda. --}}
                                             @if ($booking->status === \App\Enums\BookingStatus::Attended)
-                                                <x-ui.button size="sm" variant="outline" class="h-7 text-[15px]" wire:click="open({{ $booking->id }})">{{ __('agenda.actions.grades') }}</x-ui.button>
+                                                {{-- Verde "Calificado" en cuanto tiene al menos una calificación. --}}
+                                                @php($isGraded = $booking->kardexEntries->isNotEmpty())
+                                                <x-ui.button size="sm" :variant="$isGraded ? 'success' : 'outline'" class="h-7 text-[15px]" wire:click="open({{ $booking->id }})">{{ $isGraded ? __('agenda.actions.graded') : __('agenda.actions.grades') }}</x-ui.button>
                                             @else
                                                 <span class="text-sm text-ink-500">{{ __('kardex.no_attendance') }}</span>
                                             @endif

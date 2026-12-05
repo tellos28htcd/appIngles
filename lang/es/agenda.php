@@ -183,7 +183,7 @@ return [
 
     'empty' => 'No hay reservaciones este día.',
     'empty_hint' => 'Agenda a un alumno con "Nueva reservación".',
-    'week_not_ready' => 'La semana de esta fecha aún no está armada en el panel de disponibilidad.',
+    'week_not_ready' => 'La semana de esta fecha aún no está armada en el panel.',
     'no_options' => 'No hay lugares disponibles este día.',
     'choose_up_to' => 'puedes elegir hasta :max horas distintas',
     'no_student' => 'Tu usuario no está ligado a un expediente de alumno. Acude a recepción.',
@@ -195,13 +195,15 @@ return [
     'daily_limit_special_note' => 'Prácticas por día: hasta :hours (caso especial; los clubs no cuentan).',
     'next_activity' => 'Tu siguiente actividad: :label',
     'next_activity_title' => 'Tu siguiente actividad:',
-    'student_rules' => 'Reserva desde el día siguiente; para hoy, comunícate con Recepción. Con «Nueva reservación» puedes elegir hasta 2 horas de un día.',
+    'student_rules' => 'Reserva desde el día siguiente; para hoy, comunícate con Recepción.',
+    'student_rules_any_time' => 'Puedes reservar para hoy y mañana.',
 
     'proposals' => 'Lugares liberados',
     'proposals_hint' => 'Se liberó un lugar a esa hora: propón al siguiente alumno de la lista de espera.',
 
     'actions' => [
         'grades' => 'Calificaciones',
+        'graded' => 'Calificado',
         'new' => 'Nueva reservación',
         'book' => 'Reservar',
         'attended' => 'Asistió',
@@ -249,10 +251,11 @@ return [
         'presentation_turn' => 'Le toca su presentación :practice: agéndala como Presentación o déjala pendiente.',
         'presentation_blocked' => 'Tiene pendiente la presentación :practice: debe presentarla antes de seguir con el libro nuevo.',
         'no_presentation' => 'No le toca presentación: solo se agenda cuando llega a su A7 de las lecciones 15 y 17 o tiene una pendiente.',
-        'week_not_ready' => 'La semana aún no está armada en el panel de disponibilidad.',
+        'week_not_ready' => 'La semana aún no está armada en el panel.',
         'past' => 'Esa hora ya pasó.',
         'self_disabled' => 'Las reservaciones las hace recepción.',
         'day_before' => 'Solo puedes reservar a partir del día siguiente. Para reservar hoy, comunícate con Recepción.',
+        'today_or_tomorrow' => 'Solo puedes reservar para hoy y mañana. Para otro día, comunícate con Recepción.',
         'reception_only' => 'Este tipo de reservación se solicita en Recepción.',
         'in_person_only' => ':kind solo es presencial.',
         'mentoring_week' => 'Llegó al máximo de :max mentorías especiales por semana.',

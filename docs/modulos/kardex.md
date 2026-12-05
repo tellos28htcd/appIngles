@@ -13,8 +13,9 @@ Decisiones del 18-nov-2026. Primer submódulo: **Calificaciones**.
   trip, Compra de material para Field trip) o **ambos** (Material extra). Se eligen como **observación de cada
   práctica al calificar** (opcional, `kardex_entries.observation_reason_id`; para el reporte de seguimiento del
   alumno), al dejar una reservación "Sin calificación" o al calificar días después. **Observación al calificar**
-  (1-dic-2026): el teacher y **Recepción** ven solo las del teacher (más Material extra); Administración y Coordinación
-  académica, las del personal. Para "Sin calificación" y calificar días después: el teacher los suyos, Recepción los
+  (5-dic-2026): el teacher, Recepción y Administración (y Coordinación académica) ven las mismas 8 — No avanzó, Pendiente
+  de completar, Pendiente de revisar, Repetir, Sección A completada, Revisar correcciones, Completar correcciones y
+  Material extra; las del personal ya no son observaciones. Para "Sin calificación" y calificar días después: el teacher los suyos, Recepción los
   dos, Administración y Coordinación los del personal. "Ambos" lo ven todos.
 - **Actividades** (Catálogos académicos) tiene la columna "Calificación en Kardex" (`activities.grade_type`):
   1–3 firma, 4–7 A/B/C; se puede cambiar por actividad.

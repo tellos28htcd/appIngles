@@ -11,6 +11,7 @@ $variants = [
     'muted'     => 'bg-surface-2 text-ink-700 hover:bg-line',
     'accent'    => 'bg-accent-500 text-on-accent hover:bg-accent-600',
     'danger'    => 'bg-danger-600 text-white hover:bg-danger-700',
+    'success'   => 'bg-success-600 text-white hover:bg-success-700',
 ];
 $sizes = [
     'sm' => 'h-9 px-3.5 text-sm rounded-[10px]',

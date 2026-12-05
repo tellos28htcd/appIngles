@@ -36,15 +36,14 @@ enum ReasonAudience: string
     }
 
     /**
-     * Observaciones al calificar cada práctica: el teacher y Recepción, las del teacher (No avanzó, Pendiente de completar,
-     * Repetir…); Administración y Coordinación académica, las del personal; "ambos" (Material extra) las ven todos.
+     * Observaciones al calificar cada práctica: las mismas para el teacher, Recepción y Administración (No avanzó,
+     * Pendiente de completar, Pendiente de revisar, Repetir, Sección A completada, Revisar correcciones, Completar
+     * correcciones y Material extra). Las del personal (Planeación de club, Junta academica…) no son observaciones.
      *
      * @return list<string>
      */
     public static function observationValuesFor(User $user): array
     {
-        return in_array($user->loadMissing('role')->role?->slug, [Role::TEACHER, Role::RECEPTION], true)
-            ? [self::All->value, self::Teacher->value]
-            : [self::All->value, self::Staff->value];
+        return [self::All->value, self::Teacher->value];
     }
 }

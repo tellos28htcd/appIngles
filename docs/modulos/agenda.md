@@ -63,9 +63,11 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
   | Presentación en club | Recepción, igual que la 1 a 1 | Un lugar del club de esa hora (sin revisar nivel) | — | Si el club es en línea | Clubs por día; **una sola presentación por club** | A/B/C, es su actividad de la ruta |
 - **Quién reserva:** recepción siempre puede. El alumno (si "Reservaciones del alumno" no está en "No permitir"):
   - Solo **Práctica y Club**; los demás tipos los pide en Recepción.
-  - Solo **a partir del día siguiente** (fijo para todas las escuelas); el mismo día, mensaje de que lo haga con Recepción.
+  - Días según Mi Instituto (5-dic-2026): **"Día anterior"** = a partir del día siguiente (el mismo día, mensaje de que lo haga con Recepción); **"A cualquier hora del día"** = **hoy y mañana** (otro día, con Recepción). Mi agenda muestra la regla que aplica.
   - Con clic en una celda, esa hora; con su botón **"+ Nueva reservación"**, elige el día y hasta 2 horas.
   - Su calendario no muestra números de cupo; lo lleno sale en tono tenue; puede entrar a lista de espera.
+  - **Mis reservaciones** (5-dic-2026): tabla como la de Recepción (por día; hora, aula y modalidad, teacher, actividad, estado), cada renglón con el color de su aula.
+- **Botón de calificaciones** (5-dic-2026): en la Agenda y en Calificaciones, en verde con el texto **"Calificado"** cuando la reservación ya tiene al menos una calificación.
   - Cancela con un **motivo de su menú** (catálogo Motivos de cancelación, casilla "Lo puede elegir el alumno"; no
     cuentan como falta ni asistencia): Por mas tiempo en el trabajo, Por viaje de trabajo, Por estudio, Por enfermedad,
     Por accidente, Por trafico, Por vacaciones, Otra.

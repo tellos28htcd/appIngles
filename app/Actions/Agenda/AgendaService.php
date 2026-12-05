@@ -830,15 +830,15 @@ final class AgendaService
         }
 
         if (! $byReception) {
-            // El alumno: solo práctica y club, y desde el día siguiente (el mismo día, con Recepción).
+            // El alumno: solo práctica y club, en los días que permite Mi Instituto ("Día anterior": desde mañana; "A cualquier hora": hoy y mañana).
             if (! $kind->bookableByStudent()) {
                 $fail('reception_only');
             }
             if ($school->self_booking === SelfBooking::Disabled) {
                 $fail('self_disabled');
             }
-            if ($date->lte($today)) {
-                $fail('day_before');
+            if (! $school->self_booking->allowsDay($date, $today)) {
+                $fail($school->self_booking === SelfBooking::AnyTime ? 'today_or_tomorrow' : 'day_before');
             }
         }
 
