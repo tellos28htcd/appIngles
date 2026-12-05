@@ -1269,6 +1269,32 @@ class AgendaTest extends TestCase
             ->set('editSlotId', $this->slots[9]->id)->call('saveChange')->assertDispatched('toast', type: 'error', message: __('agenda.validation.duplicate'));
     }
 
+    public function test_reception_moves_mentoring_and_clubs_to_another_hour_of_the_same_day(): void
+    {
+        $this->actingAs($this->user(Role::RECEPTION));
+        [$ana, $luis] = [$this->student(), $this->student()];
+
+        // Mentoría: conserva su actividad y toma un aula para ella en la nueva hora.
+        $this->receptionBooks($ana, 9, 'mentoring')->assertDispatched('toast', type: 'success');
+        $mentoring = Booking::sole();
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $mentoring->id)
+            ->set('editSlotId', $this->slots[10]->id)->call('saveChange')->assertDispatched('toast', type: 'success');
+        $mentoring->refresh();
+        $this->assertSame([$this->slots[10]->id, BookingKind::Mentoring, BookingStatus::Booked], [$mentoring->schedule_slot_id, $mentoring->kind, $mentoring->status]);
+        $this->assertNotNull($mentoring->classroom_id);
+        $this->assertSame(['booked', 'slot_changed'], $mentoring->events()->pluck('event')->all());
+
+        // Club: se elige el club de la nueva hora (sin elegirlo, se avisa).
+        [$nine, $ten] = [$this->clubSession(9), $this->clubSession(10)];
+        $this->receptionBooks($luis, 9, 'club', 'in_person', $nine->id)->assertDispatched('toast', type: 'success');
+        $club = Booking::where('student_id', $luis->id)->sole();
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $club->id)->set('editSlotId', $this->slots[10]->id)
+            ->call('saveChange')->assertDispatched('toast', type: 'error', message: __('agenda.edit.choose_club'));
+        $this->assertContains($ten->id, collect($page->viewData('edit')['activities'])->flatMap(fn (array $hour) => $hour['options'])->pluck('club_session_id')->all());
+        $page->set('editActivity', $this->slots[10]->id.'|club|in_person|'.$ten->id)->call('saveChange')->assertDispatched('toast', type: 'success');
+        $this->assertSame([$this->slots[10]->id, $ten->id], [$club->refresh()->schedule_slot_id, $club->club_session_id]);
+    }
+
     public function test_the_room_selector_starts_empty_when_the_current_room_is_no_longer_an_option(): void
     {
         $this->actingAs($this->user(Role::RECEPTION));

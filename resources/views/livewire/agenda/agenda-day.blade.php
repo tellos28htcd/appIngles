@@ -322,6 +322,9 @@
                 <p class="-mt-3 text-sm font-semibold text-ink-500 first-letter:uppercase">
                     {{ $edit['booking']->date->translatedFormat('l j \d\e F') }} · {{ $edit['booking']->slot?->range() }} · {{ $edit['booking']->kind->label() }} {{ $edit['booking']->activityLabel() }}
                 </p>
+                {{-- Cambio de horario (cualquier tipo): otra hora del mismo día; el aula se asigna sola en la nueva hora (el club, el de esa hora). --}}
+                <x-ui.select name="editSlotId" :label="__('agenda.edit.slot')" :options="$daySlots" :hint="__($edit['booking']->kind === \App\Enums\BookingKind::Club ? 'agenda.edit.slot_hint_club' : 'agenda.edit.slot_hint')" wire:model.live="editSlotId" />
+
                 {{-- Cambiar presencial ↔ en línea o la actividad (club ↔ práctica) si hay lugar: solo Recepción y Administrador. --}}
                 @can('changeActivity', \App\Models\Booking::class)
                 <div class="flex flex-col gap-2">
@@ -339,11 +342,6 @@
                     @endif
                 </div>
                 @endcan
-
-                {{-- Cambio de horario: otra hora del mismo día (práctica); el aula se asigna sola en la nueva hora. --}}
-                @if ($editable && $editActivity === '')
-                    <x-ui.select name="editSlotId" :label="__('agenda.edit.slot')" :options="$daySlots" :hint="__('agenda.edit.slot_hint')" wire:model.live="editSlotId" />
-                @endif
 
                 @if ($editable && $editActivity === '' && (int) $editSlotId === $edit['booking']->schedule_slot_id)
                     <x-ui.select name="editRoomId" :label="__('agenda.edit.room')" :options="$edit['rooms']" :hint="__('agenda.edit.room_hint')"

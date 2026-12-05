@@ -169,7 +169,9 @@ return [
         'club_note' => 'En un club solo se cambia el alumno.',
         'save' => 'Guardar cambios',
         'slot' => 'Hora',
-        'slot_hint' => 'Cambia la práctica a otra hora de este día (conserva su actividad); el aula se asigna sola en la nueva hora.',
+        'slot_hint' => 'Cambia la reservación a otra hora de este día (conserva su actividad); el aula se asigna sola en la nueva hora.',
+        'slot_hint_club' => 'Para pasar el club a otra hora de este día, elige la hora y abajo el club (o la actividad) de esa hora.',
+        'choose_club' => 'Elige el club (o la actividad) de la nueva hora.',
     ],
     'makeup' => [
         'toggle' => 'Reponer con el mismo teacher (:teacher)',

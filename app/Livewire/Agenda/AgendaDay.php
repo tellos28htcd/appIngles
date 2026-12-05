@@ -481,14 +481,17 @@ class AgendaDay extends Component
         $booking = $this->findBooking($this->editingId);
 
         try {
-            // 1) Otra hora del mismo día (práctica; el aula se asigna sola), otra actividad de esa hora o, si no, otra aula.
-            if ($booking->kind === BookingKind::Session && $this->editSlotId !== null && $this->editSlotId !== $booking->schedule_slot_id) {
-                $booking = $agenda->changeSlot($booking, ScheduleSlot::query()->findOrFail($this->editSlotId), auth()->user(), $this->duringClass());
-            } elseif ($this->editActivity !== '') {
+            // 1) Otra hora del mismo día (cualquier tipo; el aula se asigna sola), otra actividad (de esa hora o de la nueva) o, si no, otra aula.
+            $newSlot = $this->editSlotId !== null && $this->editSlotId !== $booking->schedule_slot_id ? ScheduleSlot::query()->findOrFail($this->editSlotId) : null;
+            if ($this->editActivity !== '') {
                 $this->authorize('changeActivity', Booking::class);
                 $choice = $this->parseOption($this->editActivity);
-                abort_unless($choice['slot']->id === $booking->schedule_slot_id, 422);
-                $booking = $agenda->changeActivity($booking, $choice['kind'], $choice['modality'], $choice['club_session_id'], auth()->user());
+                abort_unless($choice['slot']->id === ($newSlot ?? $booking->slot)->id, 422);
+                $booking = $agenda->changeActivity($booking, $choice['kind'], $choice['modality'], $choice['club_session_id'], auth()->user(), $newSlot, $this->duringClass());
+            } elseif ($newSlot !== null) {
+                // El club es el de esa hora: hay que elegirlo; los demás conservan su actividad.
+                $booking->kind === BookingKind::Club && throw ValidationException::withMessages(['editActivity' => __('agenda.edit.choose_club')]);
+                $booking = $agenda->changeSlot($booking, $newSlot, auth()->user(), $this->duringClass());
             } else {
                 $booking = $agenda->change($booking, $this->editRoomId, null, auth()->user());
             }
@@ -512,6 +515,12 @@ class AgendaDay extends Component
         $this->editingId = null;
         unset($this->bookings, $this->proposals);
         $this->dispatch('toast', type: 'success', message: __('agenda.messages.changed'));
+    }
+
+    /** Otra hora: la actividad elegida era de la hora anterior. */
+    public function updatedEditSlotId(): void
+    {
+        $this->editActivity = '';
     }
 
     public function pickEditStudent(int $studentId): void
@@ -563,10 +572,10 @@ class AgendaDay extends Component
             'booking' => $booking,
             'waiting' => $booking->kind === BookingKind::Session && ! $booking->is_waitlist ? app(AgendaService::class)->waitlistAt($booking) : collect(),
             'choices' => $choices,
-            // Otras actividades de esa hora con lugar (práctica presencial / en línea y clubs), sin la actual.
+            // Otras actividades con lugar (práctica presencial / en línea y clubs) de esa hora, sin la actual; o de la nueva hora elegida, todas.
             'activities' => collect(app(AgendaService::class)->options($this->school(), $booking->student, CarbonImmutable::parse($booking->date->toDateString()), byReception: true, duringClass: $this->duringClass()))
-                ->where('slot.id', $booking->schedule_slot_id)
-                ->map(fn (array $hour) => [...$hour, 'options' => array_values(array_filter($hour['options'], fn (array $item) => ! ($item['kind'] === $booking->kind->value
+                ->where('slot.id', $this->editSlotId ?? $booking->schedule_slot_id)
+                ->map(fn (array $hour) => [...$hour, 'options' => array_values(array_filter($hour['options'], fn (array $item) => $hour['slot']->id !== $booking->schedule_slot_id || ! ($item['kind'] === $booking->kind->value
                     && $item['club_session_id'] === $booking->club_session_id && ($item['kind'] === BookingKind::Club->value || $item['modality'] === $booking->modality->value))))])
                 ->filter(fn (array $hour) => $hour['options'] !== [])->values()->all(),
             'student' => Student::query()->find($this->editStudentId),
