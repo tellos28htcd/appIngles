@@ -8,6 +8,7 @@ use App\Enums\StudentStatus;
 use App\Enums\StudentTermMovementType;
 use App\Livewire\Forms\EnrollmentForm;
 use App\Models\Guardian;
+use App\Models\School;
 use App\Models\Student;
 use App\Models\StudentAbsence;
 use App\Models\StudentTermMovement;
@@ -93,6 +94,7 @@ class StudentShow extends Component
         $this->authorize('view', $student);
         $this->studentId = $student->id;
         $this->maxDailyPractices = (string) ($student->max_daily_practices ?? '');
+        $this->clubMinLesson = (string) ($student->club_min_lesson_number ?? '');
     }
 
     #[Computed]
@@ -424,6 +426,30 @@ class StudentShow extends Component
 
         unset($this->student);
         $this->dispatch('toast', type: 'success', message: __('students.special_case.saved'));
+    }
+
+    // ── Clubs: desde qué lección ──────────────────────────────────
+
+    /** Lección (del primer libro) desde la que puede entrar a clubs; vacío = la de Mi Instituto. */
+    public string $clubMinLesson = '';
+
+    public function saveClubMinLesson(): void
+    {
+        $student = $this->authorizeUpdate();
+        $this->validate([
+            'clubMinLesson' => ['nullable', 'integer', Rule::in(array_keys($this->clubLessonOptions()))],
+        ], attributes: ['clubMinLesson' => Str::lower(__('students.club_lesson.field'))]);
+
+        $student->update(['club_min_lesson_number' => $this->clubMinLesson === '' ? null : (int) $this->clubMinLesson]);
+
+        unset($this->student);
+        $this->dispatch('toast', type: 'success', message: __('students.club_lesson.saved'));
+    }
+
+    /** Lecciones del primer libro (como en Mi Instituto). @return array<int, string> */
+    public function clubLessonOptions(): array
+    {
+        return School::query()->find(auth()->user()->school_id)?->firstBookLessons() ?? [];
     }
 
     // ── Teachers que no quiere (prácticas) ─────────────────────────

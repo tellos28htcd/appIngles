@@ -217,6 +217,28 @@
                 </x-ui.card>
             @endif
 
+            {{-- Clubs: desde qué lección puede entrar (vacío = la de Mi Instituto). --}}
+            @php($clubLessons = $this->clubLessonOptions())
+            @php($schoolClubLesson = auth()->user()->school?->club_min_lesson_number)
+            <x-ui.card :title="__('students.sections.club_lesson')" :description="__('students.club_lesson.hint')">
+                <p class="text-sm">
+                    @if ($student->club_min_lesson_number)
+                        <span class="font-bold">{{ __('students.club_lesson.current', ['lesson' => $clubLessons[$student->club_min_lesson_number] ?? $student->club_min_lesson_number]) }}</span>
+                    @else
+                        <span class="text-ink-500">{{ __('students.club_lesson.school', ['lesson' => $schoolClubLesson ? ($clubLessons[$schoolClubLesson] ?? $schoolClubLesson) : __('students.club_lesson.none')]) }}</span>
+                    @endif
+                </p>
+                @if ($canUpdate)
+                    <div class="flex items-end gap-2">
+                        <div class="min-w-0 flex-1">
+                            <x-ui.select name="clubMinLesson" :label="__('students.club_lesson.field')" :options="$clubLessons"
+                                         :placeholder="__('students.club_lesson.school', ['lesson' => $schoolClubLesson ? ($clubLessons[$schoolClubLesson] ?? $schoolClubLesson) : __('students.club_lesson.none')])" wire:model="clubMinLesson" />
+                        </div>
+                        <x-ui.button variant="secondary" wire:click="saveClubMinLesson">{{ __('students.club_lesson.save') }}</x-ui.button>
+                    </div>
+                @endif
+            </x-ui.card>
+
             {{-- Caso especial: máximo de horas de práctica por día (reemplaza la regla de 2 horas al agendar). --}}
             <x-ui.card :title="__('students.sections.special_case')" :description="__('students.special_case.hint')">
                 <p class="text-sm">

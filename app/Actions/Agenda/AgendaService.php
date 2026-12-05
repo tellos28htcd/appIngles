@@ -670,13 +670,16 @@ final class AgendaService
     }
 
     /** ¿El alumno puede ir a ese club? (nivel de la abreviatura y lección mínima para clubs). */
-    public function clubAllows(School $school, ClubSession $club, ?array $step, ProgressPath $path): bool
+    public function clubAllows(School $school, ClubSession $club, ?array $step, ProgressPath $path, ?Student $student = null): bool
     {
-        return $this->clubBlockReason($school, $club, $step, $path) === null;
+        return $this->clubBlockReason($school, $club, $step, $path, $student) === null;
     }
 
-    /** Por qué el alumno no puede entrar a ese club (nivel o lección mínima); null si sí puede. */
-    public function clubBlockReason(School $school, ClubSession $club, ?array $step, ProgressPath $path): ?string
+    /**
+     * Por qué el alumno no puede entrar a ese club (nivel o lección mínima); null si sí puede. La lección mínima es la
+     * de su expediente y, si está vacía, la de Mi Instituto.
+     */
+    public function clubBlockReason(School $school, ClubSession $club, ?array $step, ProgressPath $path, ?Student $student = null): ?string
     {
         if ($step === null) {
             return __('agenda.blocked.no_activity');
@@ -687,14 +690,15 @@ final class AgendaService
             return trans_choice('agenda.blocked.level', count($levels), ['levels' => implode(', ', $levels)]);
         }
 
-        if ($school->club_min_lesson_number) {
+        $minimumLesson = $student?->club_min_lesson_number ?? $school->club_min_lesson_number;
+        if ($minimumLesson) {
             // Solo aplica al primer libro: antes de esa lección el alumno aún no entra a clubs.
             $first = $path->steps()->first();
-            $minimum = $path->steps()->search(fn (array $item) => $item['book_id'] === $first['book_id'] && $item['lesson_number'] === (int) $school->club_min_lesson_number);
+            $minimum = $path->steps()->search(fn (array $item) => $item['book_id'] === $first['book_id'] && $item['lesson_number'] === (int) $minimumLesson);
             $current = $path->indexOf($step['lesson_id'], $step['activity_number']);
 
             if ($step['book_id'] === $first['book_id'] && $minimum !== false && $current !== null && $current < $minimum) {
-                return __('agenda.blocked.lesson', ['lesson' => $school->club_min_lesson_number]);
+                return __('agenda.blocked.lesson', ['lesson' => $minimumLesson]);
             }
         }
 
@@ -752,7 +756,7 @@ final class AgendaService
             // El club de esa hora sale siempre; si no le toca (nivel, lección o lleno), deshabilitado con el motivo.
             foreach ($clubs->where('schedule_slot_id', $slot->id) as $club) {
                 $seats = $this->clubFreeSeats($school, $club);
-                $blocked = $this->clubBlockReason($school, $club, $step, $path) ?? ($seats > 0 ? null : __('agenda.blocked.full'));
+                $blocked = $this->clubBlockReason($school, $club, $step, $path, $student) ?? ($seats > 0 ? null : __('agenda.blocked.full'));
 
                 $options[] = ['kind' => BookingKind::Club->value, 'modality' => $club->modality->value, 'club_session_id' => $club->id,
                     'label' => __('agenda.option_club', ['code' => $club->code, 'name' => $club->club?->name]), 'free' => $seats, 'waitlist' => false, 'blocked' => $blocked];
@@ -895,7 +899,7 @@ final class AgendaService
                 ->where('schedule_slot_id', $slot->id)->with('club')->lockForUpdate()->find($clubSessionId);
 
             // La presentación en club no depende del nivel del alumno.
-            if ($club === null || ($kind === BookingKind::Club && ! $this->clubAllows($school, $club, $this->nextActivity($student, $path), $path))) {
+            if ($club === null || ($kind === BookingKind::Club && ! $this->clubAllows($school, $club, $this->nextActivity($student, $path), $path, $student))) {
                 $fail('club_not_allowed');
             }
             if ($this->clubFreeSeats($school, $club) < 1) {
@@ -1103,7 +1107,7 @@ final class AgendaService
 
                 $path = new ProgressPath($school);
                 if ($booking->kind === BookingKind::Club) {
-                    $booking->clubSession && ! $this->clubAllows($school, $booking->clubSession, $this->nextActivity($student, $path), $path) && $fail('club_not_allowed');
+                    $booking->clubSession && ! $this->clubAllows($school, $booking->clubSession, $this->nextActivity($student, $path), $path, $student) && $fail('club_not_allowed');
                 } elseif (in_array($booking->kind, PresentationService::KINDS, true) && $booking->lesson_id !== null) {
                     $this->fillPresentation($student, $path, $booking, $fail);
                 } elseif ($booking->kind->isPractice()) {

@@ -60,6 +60,7 @@ return [
         'guardians' => 'Tutores',
         'excluded_teachers' => 'Teachers con los que no quiere practicar',
         'special_case' => 'Caso especial',
+        'club_lesson' => 'Clubs',
         'pending_presentation' => 'Presentación pendiente',
         'history' => 'Histórico de estatus',
         'absences' => 'Ausencias',
@@ -249,6 +250,16 @@ return [
     'pending_presentation' => [
         'hint' => 'Puede seguir con las actividades siguientes; al cambiar de libro solo 2 más y después debe presentarla. Se agenda como Presentación.',
         'since' => 'Desde :date · la dejó pendiente :user',
+    ],
+
+    'club_lesson' => [
+        'hint' => 'Desde qué lección puede entrar a clubs. Vacío: la de Mi Instituto.',
+        'field' => 'Desde la lección',
+        'current' => 'Desde la lección :lesson.',
+        'school' => 'Como Mi Instituto (:lesson).',
+        'none' => 'Sin restricción',
+        'save' => 'Guardar',
+        'saved' => 'Lección para clubs guardada.',
     ],
 
     'special_case' => [

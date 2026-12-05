@@ -90,6 +90,22 @@ class School extends Model
         return $this->hasMany(Book::class);
     }
 
+    /**
+     * Lecciones del primer libro (el de menor nivel) de su catálogo, o del de Plataforma si aún no tiene copia:
+     * número => nombre. Para "¿A partir de cuál lección el alumno puede participar en clubes?".
+     *
+     * @return array<int, string>
+     */
+    public function firstBookLessons(): array
+    {
+        $book = Book::withoutGlobalScope('school')
+            ->ofCatalog($this->exists && $this->books()->exists() ? $this->id : null)
+            ->orderBy('level')
+            ->first();
+
+        return $book?->lessons()->withoutGlobalScope('school')->pluck('name', 'number')->all() ?? [];
+    }
+
     /** @return BelongsTo<State, $this> */
     public function state(): BelongsTo
     {

@@ -728,6 +728,32 @@ class AgendaTest extends TestCase
             ->assertDispatched('toast', type: 'warning', message: __('agenda.validation.today_or_tomorrow'))->assertSet('choosing', null);
     }
 
+    public function test_the_club_minimum_lesson_of_the_student_file_comes_before_the_one_of_my_school(): void
+    {
+        $session = $this->clubSession(10);
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student();
+        $block = function () use ($ana, $session): ?string {
+            $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('create')->call('pickStudent', $ana->id);
+
+            return collect($page->get('options'))->flatMap(fn (array $hour) => $hour['options'])->firstWhere('club_session_id', $session->id)['blocked'];
+        };
+
+        // Ana va en la lección 1. Su expediente dice "desde la lección 2": no entra, aunque Mi Instituto no restrinja.
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN));
+        Livewire::test(StudentShow::class, ['student' => $ana])->set('clubMinLesson', '2')->call('saveClubMinLesson')->assertHasNoErrors();
+        $this->assertSame(2, $ana->refresh()->club_min_lesson_number);
+        $this->actingAs($this->user(Role::RECEPTION));
+        $this->assertSame(__('agenda.blocked.lesson', ['lesson' => 2]), $block());
+
+        // Su expediente manda sobre Mi Instituto; vacío, aplica el de Mi Instituto.
+        $this->school->update(['club_min_lesson_number' => 2]);
+        $ana->update(['club_min_lesson_number' => 1]);
+        $this->assertNull($block());
+        $ana->update(['club_min_lesson_number' => null]);
+        $this->assertSame(__('agenda.blocked.lesson', ['lesson' => 2]), $block());
+    }
+
     public function test_clubs_use_the_room_capacity_and_the_code_level(): void
     {
         $this->rooms[0]->update(['capacity' => 1]);

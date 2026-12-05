@@ -31,7 +31,7 @@ use Illuminate\Support\Str;
     'course_starts_on', 'withdrawn_on', 'graduated_on',
     'student_type_id', 'information_source_id', 'advertising_consent',
     'learns_visual', 'learns_auditory', 'learns_kinesthetic',
-    'photo_path', 'photo_source_url', 'status', 'notes', 'max_daily_practices',
+    'photo_path', 'photo_source_url', 'status', 'notes', 'max_daily_practices', 'club_min_lesson_number',
 ])]
 class Student extends Model
 {
@@ -55,6 +55,7 @@ class Student extends Model
             'learns_kinesthetic' => 'boolean',
             'status' => StudentStatus::class,
             'max_daily_practices' => 'integer',
+            'club_min_lesson_number' => 'integer',
         ];
     }
 

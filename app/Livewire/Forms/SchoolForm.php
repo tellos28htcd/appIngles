@@ -270,11 +270,6 @@ class SchoolForm extends Form
      */
     public function lessonOptions(): array
     {
-        $book = Book::withoutGlobalScope('school')
-            ->ofCatalog($this->school?->books()->exists() ? $this->school->id : null)
-            ->orderBy('level')
-            ->first();
-
-        return $book?->lessons()->withoutGlobalScope('school')->pluck('name', 'number')->all() ?? [];
+        return $this->school?->firstBookLessons() ?? (new School)->firstBookLessons();
     }
 }
