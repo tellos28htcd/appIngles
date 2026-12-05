@@ -8,6 +8,7 @@ use App\Enums\ContractType;
 use App\Enums\TeacherIncidentType;
 use App\Enums\TeacherStatus;
 use App\Models\AvailabilityWeek;
+use App\Models\Booking;
 use App\Models\Classroom;
 use App\Models\ClubSession;
 use App\Models\CoordinatorActivity;
@@ -22,6 +23,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -436,6 +438,45 @@ final class AvailabilityPlanner
      *
      * @return list<string> errores (vacío si es válida)
      */
+    /**
+     * Lo que el teacher tiene en el periodo de una incidencia que le quita horas (de hoy en adelante): reservaciones
+     * de alumnos y Horas Coordinador. Mientras haya algo, la incidencia no se registra: Recepción o el Administrador lo
+     * reacomodan a mano y después la registran. Un club programado sin alumnos no la detiene (lo toma quien lo cubre).
+     *
+     * @return list<string> un renglón por día y hora (vacío si no tiene nada)
+     */
+    public function incidentConflicts(School $school, TeacherIncident $incident): array
+    {
+        $timezone = $school->timezone ?: config('appingles.timezone');
+        $from = max($incident->starts_on->toDateString(), CarbonImmutable::now($timezone)->toDateString());
+        $to = $incident->ends_on->toDateString();
+
+        if ($from > $to) {
+            return [];
+        }
+
+        $inRange = fn ($query) => $query->withoutGlobalScope('school')->where('school_id', $school->id)->where('teacher_id', $incident->teacher_id)
+            ->whereDate('date', '>=', $from)->whereDate('date', '<=', $to)->with('slot');
+        $covered = fn ($item) => $item->slot !== null && $incident->covers($item->date, $item->slot);
+        $key = fn ($item) => $item->date->toDateString().'|'.$item->slot->starts_at;
+        $rows = [];
+
+        foreach ($inRange(Booking::query()->active()->where('is_waitlist', false))->get()->filter($covered)->groupBy($key) as $at => $bookings) {
+            $rows[$at][] = trans_choice('availability.conflicts.bookings', $bookings->count());
+        }
+        foreach ($inRange(CoordinatorSession::query()->with('activity'))->get()->filter($covered) as $session) {
+            $rows[$key($session)][] = __('availability.conflicts.coordination', ['activity' => (string) $session->activity?->name]);
+        }
+
+        ksort($rows);
+
+        return collect($rows)->map(function (array $items, string $at) {
+            [$date, $hour] = explode('|', $at);
+
+            return Str::ucfirst(CarbonImmutable::parse($date)->translatedFormat('D j M')).' '.substr($hour, 0, 5).': '.implode(', ', $items);
+        })->values()->all();
+    }
+
     public function coverageProblems(School $school, TeacherIncident $incident): array
     {
         $teacher = Teacher::withoutGlobalScope('school')->with('scheduleBlocks')->findOrFail($incident->teacher_id);

@@ -22,6 +22,7 @@ use App\Livewire\Catalogs\WeightsTab;
 use App\Livewire\Kardex\GradesDay;
 use App\Livewire\Settings\ClassroomIndex;
 use App\Livewire\Students\StudentShow;
+use App\Livewire\Teachers\TeacherIncidentIndex;
 use App\Models\Activity;
 use App\Models\Book;
 use App\Models\Booking;
@@ -1108,6 +1109,31 @@ class AgendaTest extends TestCase
         $this->receptionBooks($student, 10);
 
         $this->assertSame(['L1-L1-A1-BA', 'L1-L1-A2-1P'], Booking::orderBy('id')->with(['book', 'lesson'])->get()->map->activityLabel()->all());
+    }
+
+    public function test_an_incident_is_not_registered_while_the_teacher_has_bookings_or_coordinator_hours(): void
+    {
+        $this->actingAs($this->user(Role::RECEPTION));
+        $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'success');
+        $booking = Booking::sole();
+        $teacher = Teacher::find($booking->teacher_id);
+        $activity = CoordinatorActivity::create(['school_id' => $this->school->id, 'name' => 'Junta mensual', 'authorized_hours' => 1, 'sort_order' => 1, 'is_active' => true]);
+        CoordinatorSession::create(['school_id' => $this->school->id, 'coordinator_activity_id' => $activity->id, 'teacher_id' => $teacher->id,
+            'date' => self::MONDAY, 'schedule_slot_id' => $this->slots[10]->id]);
+
+        // Tiene una reservación a las 9 y Horas Coordinador a las 10: se avisa y la incidencia no se registra.
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN));
+        $register = fn () => Livewire::test(TeacherIncidentIndex::class)->call('edit')->set('teacherId', $teacher->id)->set('incidentType', 'absence')
+            ->set('startsOn', self::MONDAY)->set('endsOn', self::MONDAY)->set('reason', 'No llegó')->call('save');
+        $register()->assertHasErrors('conflicts')->assertSee('1 reservación')->assertSee('Horas Coordinador (Junta mensual)');
+        $this->assertSame(0, TeacherIncident::count());
+        $this->assertSame($teacher->id, $booking->refresh()->teacher_id);
+
+        // Ya reacomodado a mano (se cancela y se quita la actividad), se registra.
+        app(AgendaService::class)->cancel($booking, null, auth()->user());
+        CoordinatorSession::query()->delete();
+        $register()->assertHasNoErrors();
+        $this->assertSame(1, TeacherIncident::count());
     }
 
     public function test_a_teacher_incident_moves_their_students_to_another_room_and_tells_them(): void

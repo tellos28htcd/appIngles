@@ -68,6 +68,9 @@ class TeacherIncidentIndex extends Component
 
     public ?int $confirmingDeletionId = null;
 
+    /** Lo que el teacher tiene en el periodo de la incidencia (se reacomoda a mano antes de registrarla). @var list<string> */
+    public array $conflicts = [];
+
     public function mount(): void
     {
         if (auth()->user()->isPlatformAdmin()) {
@@ -92,6 +95,7 @@ class TeacherIncidentIndex extends Component
         $incident = $incidentId ? $this->find($incidentId) : null;
         $incident ? $this->authorize('update', $incident) : $this->authorize('create', TeacherIncident::class);
         $this->resetValidation();
+        $this->conflicts = [];
 
         $today = now(config('appingles.timezone'))->toDateString();
         $this->incidentId = $incident?->id;
@@ -178,6 +182,15 @@ class TeacherIncidentIndex extends Component
         if ($isCoverage && ($problems = $planner->coverageProblems(School::findOrFail($schoolId), $candidate)) !== []) {
             throw ValidationException::withMessages(['coveredTeacherId' => $problems]);
         }
+
+        // Si en ese horario tiene reservaciones, clubs u Horas Coordinador, primero se reacomodan a mano.
+        if ($statusType?->isAbsence() && ($conflicts = $planner->incidentConflicts(School::findOrFail($schoolId), $candidate)) !== []) {
+            $this->addError('conflicts', __('availability.conflicts.title', ['teacher' => Teacher::query()->find($this->teacherId)?->panelName()]));
+            $this->conflicts = $conflicts;
+
+            return;
+        }
+        $this->conflicts = [];
 
         $previous = $incident ? [$incident->getOriginal('starts_on'), $incident->getOriginal('ends_on')] : null;
 

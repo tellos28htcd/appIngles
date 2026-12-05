@@ -95,6 +95,17 @@
                 </div>
             @endunless
             <x-ui.textarea name="reason" :label="__('availability.incident_fields.reason')" wire:model="reason" rows="3" maxlength="1000" required />
+            {{-- Tiene reservaciones, clubs u Horas Coordinador en ese horario: se reacomodan a mano antes de registrarla. --}}
+            @error('conflicts')
+                <div role="alert" class="flex flex-col gap-1.5 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">
+                    <p class="flex items-start gap-1.5 font-semibold"><x-ui.icon name="alert" class="mt-px size-4 flex-none" />{{ $message }}</p>
+                    <ul class="ml-6 list-disc">
+                        @foreach ($conflicts as $conflict)
+                            <li>{{ $conflict }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @enderror
             <x-slot:footer>
                 <x-ui.button variant="ghost" x-on:click="open = null">{{ __('students.actions.cancel') }}</x-ui.button>
                 <x-ui.button wire:click="save">{{ __('availability.incident_save') }}</x-ui.button>

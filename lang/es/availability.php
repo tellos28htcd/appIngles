@@ -105,6 +105,12 @@ return [
         'incident_deleted' => 'Incidencia eliminada. El panel se actualizó.',
     ],
 
+    'conflicts' => [
+        'title' => 'No se puede registrar la incidencia: :teacher tiene actividad en ese horario. Reacomódala primero (Agenda u Horas Coordinador) y después registra la incidencia.',
+        'bookings' => '{1} 1 reservación|[2,*] :count reservaciones',
+        'coordination' => 'Horas Coordinador (:activity)',
+    ],
+
     'validation' => [
         'classroom' => 'El aula no existe en tu escuela.',
         'classroom_taken' => 'El aula :classroom ya la tiene :teacher a esa hora.',
