@@ -3,6 +3,7 @@
 namespace App\Actions\Coordination;
 
 use App\Actions\Teachers\AvailabilityPlanner;
+use App\Models\Booking;
 use App\Models\ClubSession;
 use App\Models\CoordinatorActivity;
 use App\Models\CoordinatorSession;
@@ -21,7 +22,9 @@ use Illuminate\Validation\ValidationException;
  * - si solo "se elige teacher" (Evaluación de Sesión, de Club…) es un teacher que está trabajando
  *   a esa hora (la coordinadora entra a su clase); su hora no cambia;
  * - las demás actividades son "Actividad Coordinación" (sin teacher);
- * - las horas del mes de la actividad no pueden pasar de sus horas autorizadas (HA).
+ * - las horas del mes de la actividad no pueden pasar de sus horas autorizadas (HA);
+ * - una actividad del teacher sin alumnos (Planeación de club, Junta academica…) es del teacher, no del coordinador: varios
+ *   teachers pueden tener la suya a la misma hora; el teacher debe tener esa hora libre y sin alumnos; no lleva HA.
  */
 final class ScheduleCoordinatorHour
 {
@@ -108,13 +111,26 @@ final class ScheduleCoordinatorHour
             return ['slot', __('coordination.validation.holiday')];
         }
 
+        $teacherId = (int) ($data['teacher_id'] ?? 0);
+
+        if ($activity->is_teacher_activity) {
+            if (! in_array($teacherId, $this->planner->availableTeacherIds($school, $date, $slot, null, $session?->id), true)) {
+                return ['teacherId', __('coordination.validation.teacher')];
+            }
+
+            $hasStudents = Booking::withoutGlobalScope('school')->where('school_id', $school->id)->where('teacher_id', $teacherId)
+                ->whereDate('date', $date->toDateString())->where('schedule_slot_id', $slot->id)->active()->where('is_waitlist', false)->exists();
+
+            return $hasStudents ? ['teacherId', __('coordination.validation.teacher_has_students')] : null;
+        }
+
+        // El coordinador hace una cosa a la vez (las actividades de los teachers sin alumnos no cuentan).
         $busy = CoordinatorSession::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
-            ->where('schedule_slot_id', $slot->id)->when($session, fn ($query) => $query->whereKeyNot($session->id))->exists();
+            ->where('schedule_slot_id', $slot->id)->when($session, fn ($query) => $query->whereKeyNot($session->id))
+            ->whereHas('activity', fn ($query) => $query->withoutGlobalScope('school')->where('is_teacher_activity', false))->exists();
         if ($busy) {
             return ['slot', __('coordination.validation.busy')];
         }
-
-        $teacherId = (int) ($data['teacher_id'] ?? 0);
 
         // Evaluación de Club: solo el teacher que tiene club programado en esa fecha y hora.
         if ($activity->evaluatesClubs() && ! ClubSession::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())

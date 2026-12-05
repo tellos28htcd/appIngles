@@ -22,6 +22,7 @@ use App\Livewire\Catalogs\WeightsTab;
 use App\Livewire\Kardex\GradesDay;
 use App\Livewire\Settings\ClassroomIndex;
 use App\Livewire\Students\StudentShow;
+use App\Livewire\Teachers\CoordinatorSchedule;
 use App\Livewire\Teachers\TeacherIncidentIndex;
 use App\Models\Activity;
 use App\Models\Book;
@@ -1325,6 +1326,50 @@ class AgendaTest extends TestCase
         // En el listado se ve el nombre del coordinador en la actividad de coordinación (sin teacher).
         $chips = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->viewData('coordination')[self::MONDAY.'|'.$this->slots[10]->id];
         $this->assertSame(['Junta mensual', 'MELISSA'], [$chips[0]['activity'], $chips[0]['teacher']]);
+    }
+
+    public function test_reception_gives_an_activity_to_the_teachers_without_students_and_it_stays_in_coordinator_hours(): void
+    {
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $dulce = Teacher::where('short_name', 'DULCE')->sole();
+        $melissa->update(['user_id' => $this->user(Role::ACADEMIC_COORDINATOR)->id]);
+        [$planning, $meeting] = collect(['Planeación de club', 'Junta academica'])->map(fn (string $name, int $order) => CoordinatorActivity::create([
+            'school_id' => $this->school->id, 'name' => $name, 'authorized_hours' => 0, 'requires_teacher' => true, 'uses_teacher_hour' => true,
+            'is_teacher_activity' => true, 'panel_mark' => 'A', 'sort_order' => 100 + $order, 'is_active' => true]))->all();
+        $this->actingAs($this->user(Role::RECEPTION));
+        $this->receptionBooks($this->student(), 10)->assertDispatched('toast', type: 'success');
+        $busyTeacher = Booking::sole()->teacher_id;
+
+        // A las 9 nadie tiene alumnos; a las 10 solo el teacher que no tiene alumno.
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('openIdle');
+        $idle = collect($page->viewData('idleTeachers'))->mapWithKeys(fn (array $hour) => [$hour['slot']->id => collect($hour['teachers'])->pluck('id')->sort()->values()->all()]);
+        $this->assertSame([$this->slots[9]->id => collect([$melissa->id, $dulce->id])->sort()->values()->all(),
+            $this->slots[10]->id => [$busyTeacher === $melissa->id ? $dulce->id : $melissa->id]], $idle->all());
+
+        // Los dos teachers reciben su actividad a la misma hora (no es del coordinador); el que tiene alumnos, no.
+        $page->set('idleActivity.'.$melissa->id.'|'.$this->slots[9]->id, (string) $planning->id)->call('assignActivity', $melissa->id, $this->slots[9]->id)
+            ->assertDispatched('toast', type: 'success', message: __('coordination.teacher_activities.saved'));
+        $page->set('idleActivity.'.$dulce->id.'|'.$this->slots[9]->id, (string) $meeting->id)->call('assignActivity', $dulce->id, $this->slots[9]->id)
+            ->assertDispatched('toast', type: 'success');
+        $page->set('idleActivity.'.$busyTeacher.'|'.$this->slots[10]->id, (string) $meeting->id)->call('assignActivity', $busyTeacher, $this->slots[10]->id)
+            ->assertDispatched('toast', type: 'error', message: __('coordination.validation.teacher_has_students'));
+        $this->assertSame(2, CoordinatorSession::count());
+
+        // Ya no reciben alumnos a las 9 y el coordinador no se bloquea a las 10 por estas actividades.
+        $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'error');
+        $this->receptionBooks($this->student(), 10)->assertDispatched('toast', type: 'success');
+
+        // Quedan en Horas Coordinador, aparte (no en la tabla HA/HP ni en la lista de actividades del coordinador).
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN));
+        $schedule = Livewire::test(CoordinatorSchedule::class)->set('month', '2026-07');
+        $this->assertSame(['Junta academica', 'Planeación de club'], $schedule->get('teacherActivities')->map(fn ($session) => $session->activity->name)->sort()->values()->all());
+        $this->assertFalse($schedule->get('activities')->contains('id', $planning->id));
+        $schedule->call('removeTeacherActivity', CoordinatorSession::where('teacher_id', $dulce->id)->value('id'))->assertDispatched('toast', type: 'success');
+        $this->assertSame(1, CoordinatorSession::count());
+
+        // Un teacher no puede asignarlas.
+        $this->actingAs($this->user(Role::TEACHER));
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('openIdle')->assertForbidden();
     }
 
     public function test_students_of_the_coordinator_move_when_an_hour_of_the_coordinator_is_scheduled(): void

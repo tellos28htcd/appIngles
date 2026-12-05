@@ -198,6 +198,13 @@ return [
     'student_rules' => 'Reserva desde el día siguiente; para hoy, comunícate con Recepción.',
     'student_rules_any_time' => 'Puedes reservar para hoy y mañana.',
 
+    'idle' => [
+        'open' => 'Teachers sin alumnos',
+        'title' => 'Teachers sin alumnos · :date',
+        'empty' => 'Ese día todos los teachers disponibles tienen alumnos.',
+        'no_activities' => 'No hay actividades activas para teachers sin alumnos: agrégalas en Catálogos académicos → Actividades de coordinación.',
+    ],
+
     'proposals' => 'Lugares liberados',
     'proposals_hint' => 'Se liberó un lugar a esa hora: propón al siguiente alumno de la lista de espera.',
 

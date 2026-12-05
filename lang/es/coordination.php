@@ -29,6 +29,20 @@ return [
         'under' => 'Faltan horas por programar',
     ],
 
+    'teacher_activities' => [
+        'title' => 'Actividades de teachers sin alumnos',
+        'hint' => 'Planeación de club, Junta academica, Capacitacion… Se asignan desde la Agenda al teacher que no tiene alumnos a esa hora (Recepción, Administración y Coordinación académica). No cuentan en las horas del coordinador.',
+        'empty' => 'No hay actividades de teachers en el mes.',
+        'date' => 'Fecha y hora',
+        'by' => 'Registró',
+        'remove' => 'Quitar',
+        'confirm_delete' => '¿Quitar esta actividad? La hora del teacher vuelve a estar disponible para alumnos.',
+        'assign' => 'Asignar actividad',
+        'assign_title' => 'Actividad de :teacher a las :hour',
+        'assign_hint' => 'El teacher no tiene alumnos a esa hora. La actividad ocupa su hora (ya no recibe alumnos) y queda en Horas Coordinador.',
+        'saved' => 'Actividad asignada. Queda en Horas Coordinador.',
+    ],
+
     'fields' => [
         'activity' => 'Actividad',
         'teacher' => 'Teacher',
@@ -57,6 +71,7 @@ return [
         'holiday' => 'Es día festivo.',
         'busy' => 'Ya hay una actividad del coordinador a esa hora.',
         'teacher' => 'El teacher no tiene esa hora libre (horario base, incidencias, club u otra actividad).',
+        'teacher_has_students' => 'El teacher tiene alumnos a esa hora: solo se le asigna una actividad cuando no tiene alumnos.',
         'teacher_club' => 'Ese teacher no tiene un club programado en esa fecha y hora.',
         'teacher_working' => 'El teacher no está trabajando a esa hora (horario base o incidencias).',
         'over' => 'No se pueden agregar más horas a ":activity": ya llegó a sus :hours h autorizadas del mes.',

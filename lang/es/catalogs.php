@@ -137,6 +137,9 @@ return [
         'panel_mark' => 'Letra en el panel',
         'panel_mark_hint' => 'Se ve en blanco sobre negro en el panel de disponibilidad (p. ej. R).',
         'uses_teacher_badge' => 'Ocupa hora del teacher · :mark',
+        'teacher_activity' => 'Actividad del teacher sin alumnos',
+        'teacher_activity_hint' => 'Se asigna desde la Agenda (Teachers sin alumnos) al teacher que no tiene alumnos a esa hora: ocupa su hora y no lleva horas autorizadas (p. ej. Planeación de club, Junta academica).',
+        'teacher_activity_badge' => 'Teacher sin alumnos',
     ],
 
     'clubs' => [

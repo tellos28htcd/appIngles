@@ -3,6 +3,7 @@
 namespace App\Livewire\Agenda;
 
 use App\Actions\Agenda\AgendaService;
+use App\Actions\Coordination\ScheduleCoordinatorHour;
 use App\Actions\Kardex\PresentationService;
 use App\Actions\Teachers\AvailabilityPlanner;
 use App\Enums\AttendanceEffect;
@@ -15,6 +16,7 @@ use App\Models\Booking;
 use App\Models\CancellationReason;
 use App\Models\Classroom;
 use App\Models\ClubSession;
+use App\Models\CoordinatorActivity;
 use App\Models\CoordinatorSession;
 use App\Models\KardexEntry;
 use App\Models\Role;
@@ -67,6 +69,12 @@ class AgendaDay extends Component
 
     /** Otras reservaciones del alumno ese día que también se cancelan (las marca Recepción). @var list<int|string> */
     public array $alsoCancelIds = [];
+
+    /** Ventana "Teachers sin alumnos" del día: se les asigna una actividad (queda en Horas Coordinador). */
+    public ?bool $idleOpen = null;
+
+    /** Actividad elegida por "teacher|hora". @var array<string, string> */
+    public array $idleActivity = [];
 
     public ?int $reasonId = null;
 
@@ -312,13 +320,78 @@ class AgendaDay extends Component
     /**
      * Las demás reservaciones del alumno ese día que aún se pueden cancelar (reservadas, sin asistencia), por hora.
      *
-     * @return \Illuminate\Support\Collection<int, Booking>
+     * @return Collection<int, Booking>
      */
-    private function otherBookingsOfTheDay(Booking $booking): \Illuminate\Support\Collection
+    private function otherBookingsOfTheDay(Booking $booking): Collection
     {
         return Booking::query()->where('student_id', $booking->student_id)->whereDate('date', $booking->date->toDateString())
             ->whereKeyNot($booking->id)->where('status', BookingStatus::Booked)->with(['slot', 'classroom', 'teacher', 'clubSession'])->get()
             ->sortBy(fn (Booking $other) => $other->slot?->starts_at)->values();
+    }
+
+    /** Abre "Teachers sin alumnos" del día elegido. */
+    public function openIdle(): void
+    {
+        $this->authorize('assignTeacherActivity', CoordinatorSession::class);
+        $this->idleActivity = [];
+        $this->idleOpen = true;
+    }
+
+    /** Asigna al teacher sin alumnos una actividad del catálogo (ocupa su hora y queda en Horas Coordinador). */
+    public function assignActivity(int $teacherId, int $slotId, ScheduleCoordinatorHour $scheduler): void
+    {
+        $this->authorize('assignTeacherActivity', CoordinatorSession::class);
+        $activityId = (int) ($this->idleActivity[$teacherId.'|'.$slotId] ?? 0);
+
+        if (! $this->teacherActivities()->has($activityId)) {
+            $this->dispatch('toast', type: 'error', message: __('coordination.validation.activity'));
+
+            return;
+        }
+
+        try {
+            $scheduler->save($this->school(), ['coordinator_activity_id' => $activityId, 'teacher_id' => $teacherId, 'date' => $this->date,
+                'schedule_slot_id' => $slotId], null, auth()->id());
+        } catch (ValidationException $exception) {
+            $this->dispatch('toast', type: 'error', message: collect($exception->errors())->flatten()->first());
+
+            return;
+        }
+
+        unset($this->idleActivity[$teacherId.'|'.$slotId], $this->bookings, $this->proposals);
+        $this->dispatch('toast', type: 'success', message: __('coordination.teacher_activities.saved'));
+    }
+
+    /** Actividades del teacher sin alumnos (activas). @return Collection<int, string> */
+    private function teacherActivities(): Collection
+    {
+        return CoordinatorActivity::query()->where('is_active', true)->where('is_teacher_activity', true)
+            ->orderBy('sort_order')->orderBy('name')->pluck('name', 'id');
+    }
+
+    /**
+     * Teachers sin alumnos del día elegido, por hora: los que están disponibles para prácticas y no tienen ninguno.
+     *
+     * @return list<array{slot: ScheduleSlot, teachers: list<array{id: int, name: string}>}>
+     */
+    private function idleTeachers(AgendaService $agenda): array
+    {
+        if (! $this->idleOpen || ! $this->validDate($this->date)) {
+            return [];
+        }
+
+        $date = CarbonImmutable::parse($this->date);
+        $busy = Booking::query()->whereDate('date', $this->date)->active()->where('is_waitlist', false)->whereNotNull('teacher_id')
+            ->get(['teacher_id', 'schedule_slot_id'])->map(fn (Booking $booking) => $booking->teacher_id.'|'.$booking->schedule_slot_id)->unique();
+        $slots = app(AvailabilityPlanner::class)->slots($this->school())->keyBy('id');
+
+        return $agenda->dayRoomCells($this->school(), $date)->map(fn (Collection $cells, int $slotId) => [
+            'slot' => $slots->get($slotId),
+            'teachers' => $cells->reject(fn (TeacherAvailability $cell) => $cell->teacher === null || $cell->teacher->is_waitlist || $busy->contains($cell->teacher_id.'|'.$slotId))
+                ->unique('teacher_id')->sortBy(fn (TeacherAvailability $cell) => $cell->teacher->panelName())
+                ->map(fn (TeacherAvailability $cell) => ['id' => $cell->teacher_id, 'name' => $cell->teacher->panelName()])->values()->all(),
+        ])->filter(fn (array $hour) => $hour['slot'] !== null && $hour['teachers'] !== [])
+            ->sortBy(fn (array $hour) => $hour['slot']->starts_at)->values()->all();
     }
 
     public function updatedMakeupDate(): void
@@ -653,6 +726,9 @@ class AgendaDay extends Component
                 ->sortBy(fn (Booking $booking) => $booking->slot?->starts_at.'|'.$booking->student?->fullName())->values(),
             'edit' => $this->editData(),
             'makeupData' => $this->makeupData($agenda),
+            'canAssignTeacherActivity' => auth()->user()->can('assignTeacherActivity', CoordinatorSession::class),
+            'idleTeachers' => $this->idleTeachers($agenda),
+            'teacherActivityOptions' => $this->idleOpen ? $this->teacherActivities()->all() : [],
             'otherBookings' => $this->cancellingId && ($cancelling = Booking::query()->find($this->cancellingId)) ? $this->otherBookingsOfTheDay($cancelling) : collect(),
             'daySlots' => $planner->slots($school)->mapWithKeys(fn (ScheduleSlot $slot) => [$slot->id => $slot->range()])->all(),
             'canManage' => auth()->user()->can('manage', Booking::class),

@@ -206,8 +206,9 @@ final class AgendaService
      */
     private function withoutEvaluatingCoordinators(School $school, Collection $cells, string $from, string $to): Collection
     {
+        // Las actividades de un teacher sin alumnos no son del coordinador: no lo bloquean.
         $evaluations = CoordinatorSession::withoutGlobalScope('school')->where('school_id', $school->id)->whereBetween('date', [$from, $to])
-            ->get()->map(fn (CoordinatorSession $session) => $session->date->toDateString().'|'.$session->schedule_slot_id);
+            ->whereHas('activity', fn ($query) => $query->withoutGlobalScope('school')->where('is_teacher_activity', false))->get()->map(fn (CoordinatorSession $session) => $session->date->toDateString().'|'.$session->schedule_slot_id);
 
         if ($evaluations->isEmpty()) {
             return $cells;

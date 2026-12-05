@@ -276,5 +276,13 @@ class CatalogBaseSeeder extends Seeder
                 'sort_order' => ($order + 1) * 10, 'is_active' => true,
             ]);
         }
+
+        // Actividades del teacher sin alumnos: ocupan su hora y quedan en Horas Coordinador.
+        foreach (CoordinatorActivity::TEACHER_ACTIVITIES as $order => $name) {
+            CoordinatorActivity::ofCatalog(null)->firstOrCreate(['school_id' => null, 'name' => $name], [
+                'authorized_hours' => 0, 'per_teacher' => false, 'requires_teacher' => true, 'uses_teacher_hour' => true, 'is_teacher_activity' => true,
+                'panel_mark' => CoordinatorActivity::TEACHER_ACTIVITY_MARK, 'table_column' => 2, 'sort_order' => 1000 + ($order + 1) * 10, 'is_active' => true,
+            ]);
+        }
     }
 }

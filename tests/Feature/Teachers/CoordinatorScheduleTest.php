@@ -269,4 +269,16 @@ class CoordinatorScheduleTest extends TestCase
         $activity = CoordinatorActivity::where('name', 'Revisión de WP')->sole();
         $this->assertSame([4.0, true, 'W'], [$activity->authorized_hours, $activity->uses_teacher_hour, $activity->panel_mark]);
     }
+
+    public function test_a_teacher_activity_takes_the_teacher_hour_without_authorized_hours(): void
+    {
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN));
+
+        Livewire::test(CoordinatorActivitiesTab::class, ['schoolId' => $this->school->id])->call('edit')
+            ->set('name', 'Capacitacion')->set('authorizedHours', 5)->set('isTeacherActivity', true)->call('save')->assertHasNoErrors();
+
+        $activity = CoordinatorActivity::where('name', 'Capacitacion')->sole();
+        $this->assertSame([0.0, true, true, CoordinatorActivity::TEACHER_ACTIVITY_MARK],
+            [$activity->authorized_hours, $activity->uses_teacher_hour, $activity->is_teacher_activity, $activity->panel_mark]);
+    }
 }

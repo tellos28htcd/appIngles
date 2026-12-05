@@ -191,6 +191,43 @@
         </section>
     @endforeach
 
+    {{-- Actividades de teachers sin alumnos (se asignan desde la Agenda): no cuentan en HA/HP del coordinador. --}}
+    <x-ui.card :title="__('coordination.teacher_activities.title')" :description="__('coordination.teacher_activities.hint')">
+        @if ($this->teacherActivities->isEmpty())
+            <p class="text-sm text-ink-500">{{ __('coordination.teacher_activities.empty') }}</p>
+        @else
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[560px] text-sm">
+                    <thead class="bg-surface text-left text-xs font-bold uppercase tracking-wide text-ink-500">
+                        <tr>
+                            <th scope="col" class="px-3 py-2">{{ __('coordination.teacher_activities.date') }}</th>
+                            <th scope="col" class="px-3 py-2">{{ __('coordination.fields.teacher') }}</th>
+                            <th scope="col" class="px-3 py-2">{{ __('coordination.fields.activity') }}</th>
+                            <th scope="col" class="px-3 py-2">{{ __('coordination.teacher_activities.by') }}</th>
+                            <th scope="col" class="px-3 py-2"><span class="sr-only">{{ __('coordination.delete') }}</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($this->teacherActivities as $activitySession)
+                            <tr wire:key="teacher-activity-{{ $activitySession->id }}" class="border-t border-line even:bg-row-alt">
+                                <td class="whitespace-nowrap px-3 py-1.5 font-semibold first-letter:uppercase">{{ $activitySession->date->translatedFormat('D j M') }} · <span class="tabular-nums">{{ $activitySession->slot?->range() }}</span></td>
+                                <td class="whitespace-nowrap px-3 py-1.5 font-bold">{{ $activitySession->teacher?->panelName() ?? '—' }}</td>
+                                <td class="px-3 py-1.5">{{ $activitySession->activity?->name }}</td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-ink-500">{{ $activitySession->user?->name ?? '—' }}</td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-right">
+                                    @if ($canAssignTeacherActivity)
+                                        <x-ui.button size="sm" variant="ghost" class="h-7 text-danger-700 hover:bg-danger-50" wire:click="removeTeacherActivity({{ $activitySession->id }})"
+                                                     wire:confirm="{{ __('coordination.teacher_activities.confirm_delete') }}">{{ __('coordination.teacher_activities.remove') }}</x-ui.button>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </x-ui.card>
+
     @if ($canManage)
         {{-- Clubs del teacher en el mes: clic para programar la Evaluación de Club en esa fecha y hora. --}}
         <x-ui.modal wire:model="clubPickerTeacherId" size="md" :title="__('coordination.club_picker.title')">

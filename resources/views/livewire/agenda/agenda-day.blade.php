@@ -28,6 +28,10 @@
         <input id="agenda-date" type="date" wire:model.live="date"
                class="h-11 rounded-md border-[1.5px] border-line-strong bg-white px-3 text-[15px] tabular-nums focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-100">
         <x-ui.button variant="ghost" size="sm" wire:click="goToday">{{ __('agenda.today') }}</x-ui.button>
+        @if ($canAssignTeacherActivity && $isReady)
+            {{-- Teachers sin alumnos del día: se les asigna una actividad (Planeación de club, Junta academica…). --}}
+            <x-ui.button variant="outline" size="sm" wire:click="openIdle">{{ __('agenda.idle.open') }}</x-ui.button>
+        @endif
         @include('livewire.agenda.partials.legend', ['waitlist' => $waitlist])
     </div>
 
@@ -458,6 +462,39 @@
             <x-slot:footer>
                 <x-ui.button variant="ghost" x-on:click="open = null">{{ __('agenda.actions.close') }}</x-ui.button>
                 <x-ui.button variant="danger" wire:click="cancel">{{ __('agenda.actions.confirm_cancel') }}</x-ui.button>
+            </x-slot:footer>
+        </x-ui.modal>
+    @endif
+
+    @if ($canAssignTeacherActivity)
+        <x-ui.modal wire:model="idleOpen" size="lg" :title="__('agenda.idle.title', ['date' => \Illuminate\Support\Str::ucfirst(\Carbon\CarbonImmutable::parse($date)->translatedFormat('l j \d\e F'))])">
+            <p class="-mt-3 text-sm text-ink-500">{{ __('coordination.teacher_activities.assign_hint') }}</p>
+            @if ($idleTeachers === [])
+                <p class="text-sm text-ink-500">{{ __('agenda.idle.empty') }}</p>
+            @elseif ($teacherActivityOptions === [])
+                <p class="text-sm text-warning-700">{{ __('agenda.idle.no_activities') }}</p>
+            @else
+                <div class="flex flex-col gap-4">
+                    @foreach ($idleTeachers as $hour)
+                        <section wire:key="idle-{{ $hour['slot']->id }}" class="flex flex-col gap-2">
+                            <h3 class="font-display text-base font-bold tabular-nums text-primary-700">{{ $hour['slot']->range() }}</h3>
+                            @foreach ($hour['teachers'] as $idle)
+                                @php($key = $idle['id'].'|'.$hour['slot']->id)
+                                <div wire:key="idle-{{ $key }}" class="flex flex-wrap items-end gap-2 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2">
+                                    <span class="min-w-28 self-center font-bold text-warning-700">{{ $idle['name'] }}</span>
+                                    <div class="min-w-48 flex-1">
+                                        <x-ui.select name="idleActivity.{{ $key }}" :label="__('coordination.fields.activity')" :options="$teacherActivityOptions"
+                                                     :placeholder="__('students.select')" wire:model="idleActivity.{{ $key }}" />
+                                    </div>
+                                    <x-ui.button size="sm" variant="secondary" wire:click="assignActivity({{ $idle['id'] }}, {{ $hour['slot']->id }})">{{ __('coordination.teacher_activities.assign') }}</x-ui.button>
+                                </div>
+                            @endforeach
+                        </section>
+                    @endforeach
+                </div>
+            @endif
+            <x-slot:footer>
+                <x-ui.button variant="muted" x-on:click="open = null">{{ __('agenda.actions.close') }}</x-ui.button>
             </x-slot:footer>
         </x-ui.modal>
     @endif

@@ -13,9 +13,10 @@ use Illuminate\Support\Str;
  * (p. ej. Evaluación de Sesión) se programa con el teacher que está trabajando a esa hora; si
  * además "ocupa la hora del teacher" (Revisión de Planeaciones), esa hora deja de estar
  * disponible para clases y clubs y en el panel se marca con su letra (R). Sin teacher es
- * "Actividad Coordinación".
+ * "Actividad Coordinación". Las "actividades del teacher sin alumnos" (Planeación de club, Junta academica…) se le
+ * asignan a un teacher que a esa hora no tiene alumnos: ocupan su hora y no cuentan en la tabla HA/HP del coordinador.
  */
-#[Fillable(['school_id', 'base_id', 'name', 'authorized_hours', 'per_teacher', 'requires_teacher', 'uses_teacher_hour', 'panel_mark', 'table_column', 'sort_order', 'is_active'])]
+#[Fillable(['school_id', 'base_id', 'name', 'authorized_hours', 'per_teacher', 'requires_teacher', 'uses_teacher_hour', 'is_teacher_activity', 'panel_mark', 'table_column', 'sort_order', 'is_active'])]
 class CoordinatorActivity extends Model
 {
     use Auditable, BelongsToSchool;
@@ -44,6 +45,15 @@ class CoordinatorActivity extends Model
         ['Registro de resultados WP', 2, false, true, false, null, 2],
     ];
 
+    /** Actividades del teacher sin alumnos (las asignan Recepción, el Administrador o el Coordinador académico). */
+    public const TEACHER_ACTIVITIES = [
+        'Planeación de club', 'Planeación de field trip', 'Field trip externo', 'Field trip interno', 'Material extra', 'Reporte de Alumno',
+        'Junta academica', 'Capacitacion', 'Contestar libro', 'Convivencia', 'Solicitud de permisos para field trip', 'Compra de material para Field trip',
+    ];
+
+    /** Letra en el panel de una actividad del teacher sin alumnos. */
+    public const TEACHER_ACTIVITY_MARK = 'A';
+
     protected function casts(): array
     {
         return [
@@ -52,6 +62,7 @@ class CoordinatorActivity extends Model
             'requires_teacher' => 'boolean',
             'table_column' => 'integer',
             'uses_teacher_hour' => 'boolean',
+            'is_teacher_activity' => 'boolean',
             'is_active' => 'boolean',
         ];
     }

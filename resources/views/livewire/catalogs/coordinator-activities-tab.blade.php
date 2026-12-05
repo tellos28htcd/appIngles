@@ -17,7 +17,9 @@
                         <tr wire:key="coordination-{{ $activity->id }}" @class(['hover:bg-surface', 'opacity-60' => ! $activity->is_active])>
                             <td class="px-4 py-2 md:px-5">
                                 <span class="font-semibold">{{ $activity->name }}</span>
-                                @if ($activity->per_teacher)
+                                @if ($activity->is_teacher_activity)
+                                    <x-ui.badge variant="warning" class="ml-1">{{ __('catalogs.coordination.teacher_activity_badge') }}</x-ui.badge>
+                                @elseif ($activity->per_teacher)
                                     <x-ui.badge variant="success" class="ml-1">{{ __('catalogs.coordination.per_teacher_badge') }}</x-ui.badge>
                                 @elseif ($activity->uses_teacher_hour)
                                     <x-ui.badge variant="neutral" class="ml-1">{{ __('catalogs.coordination.uses_teacher_badge', ['mark' => $activity->panel_mark]) }}</x-ui.badge>
@@ -46,13 +48,16 @@
 
     <x-ui.modal wire:model="editing" :title="__($activityId ? 'catalogs.coordination.edit' : 'catalogs.coordination.add')">
         <x-ui.input name="name" :label="__('catalogs.fields.name')" wire:model="name" maxlength="120" required />
+        <x-ui.toggle name="isTeacherActivity" :label="__('catalogs.coordination.teacher_activity')" :description="__('catalogs.coordination.teacher_activity_hint')" wire:model.live="isTeacherActivity" />
+        @if (! $isTeacherActivity)
         <x-ui.input name="authorizedHours" type="number" step="0.5" min="0" :label="__('catalogs.coordination.authorized_hours')" wire:model="authorizedHours" class="tabular-nums" required />
         <x-ui.toggle name="perTeacher" :label="__('catalogs.coordination.per_teacher')" :description="__('catalogs.coordination.per_teacher_hint')" wire:model="perTeacher" />
         <x-ui.choice name="tableColumn" :label="__('catalogs.coordination.table_column')"
                      :options="[1 => __('catalogs.coordination.column_left'), 2 => __('catalogs.coordination.column_right')]" wire:model="tableColumn" />
         <x-ui.toggle name="requiresTeacher" :label="__('catalogs.coordination.requires_teacher')" :description="__('catalogs.coordination.requires_teacher_hint')" wire:model="requiresTeacher" />
         <x-ui.toggle name="usesTeacherHour" :label="__('catalogs.coordination.uses_teacher_hour')" :description="__('catalogs.coordination.uses_teacher_hour_hint')" wire:model.live="usesTeacherHour" />
-        @if ($usesTeacherHour)
+        @endif
+        @if ($usesTeacherHour || $isTeacherActivity)
             <x-ui.input name="panelMark" :label="__('catalogs.coordination.panel_mark')" :hint="__('catalogs.coordination.panel_mark_hint')" wire:model="panelMark" maxlength="3" class="w-24 uppercase" required />
         @endif
         <x-slot:footer>

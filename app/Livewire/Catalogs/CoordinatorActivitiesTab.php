@@ -36,6 +36,9 @@ class CoordinatorActivitiesTab extends Component
 
     public string $panelMark = '';
 
+    /** Actividad del teacher sin alumnos (Planeación de club, Junta academica…): ocupa su hora, sin HA. */
+    public bool $isTeacherActivity = false;
+
     public function mount(?int $schoolId): void
     {
         $this->schoolId = $schoolId;
@@ -56,12 +59,21 @@ class CoordinatorActivitiesTab extends Component
         $this->requiresTeacher = (bool) $activity?->requires_teacher;
         $this->usesTeacherHour = (bool) $activity?->uses_teacher_hour;
         $this->panelMark = (string) $activity?->panel_mark;
+        $this->isTeacherActivity = (bool) $activity?->is_teacher_activity;
         $this->editing = true;
     }
 
     public function save(): void
     {
         $this->authorizeCatalog();
+
+        // La del teacher sin alumnos siempre ocupa su hora y no lleva horas autorizadas.
+        if ($this->isTeacherActivity) {
+            $this->authorizedHours = 0;
+            $this->perTeacher = false;
+            $this->usesTeacherHour = true;
+            $this->panelMark = $this->panelMark !== '' ? $this->panelMark : CoordinatorActivity::TEACHER_ACTIVITY_MARK;
+        }
 
         $data = $this->validate([
             'name' => ['required', 'string', 'max:120', $this->uniqueInCatalog('coordinator_activities', 'name', $this->activityId)],
@@ -70,6 +82,7 @@ class CoordinatorActivitiesTab extends Component
             'tableColumn' => ['required', 'integer', 'in:1,2'],
             'requiresTeacher' => ['boolean'],
             'usesTeacherHour' => ['boolean'],
+            'isTeacherActivity' => ['boolean'],
             'panelMark' => [$this->usesTeacherHour ? 'required' : 'nullable', 'string', 'max:3'],
         ], attributes: [
             'name' => Str::lower(__('catalogs.fields.name')),
@@ -90,6 +103,7 @@ class CoordinatorActivitiesTab extends Component
             'requires_teacher' => $data['requiresTeacher'] || $data['usesTeacherHour'] || $data['perTeacher'],
             'uses_teacher_hour' => $data['usesTeacherHour'],
             'panel_mark' => $data['usesTeacherHour'] ? Str::upper(trim($data['panelMark'])) : null,
+            'is_teacher_activity' => $data['isTeacherActivity'],
         ])->save();
 
         $this->editing = null;

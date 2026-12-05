@@ -40,6 +40,12 @@ class CoordinatorSession extends Model
         return $this->belongsTo(ScheduleSlot::class, 'schedule_slot_id');
     }
 
+    /** Quién la programó. @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
     /** Horas de la sesión (duración de su bloque de horario). */
     public function hours(): float
     {

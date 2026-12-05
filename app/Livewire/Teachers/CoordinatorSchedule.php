@@ -275,7 +275,7 @@ class CoordinatorSchedule extends Component
     #[Computed]
     public function activities(): Collection
     {
-        return CoordinatorActivity::query()->where('school_id', auth()->user()->school_id)->where('is_active', true)
+        return CoordinatorActivity::query()->where('school_id', auth()->user()->school_id)->where('is_active', true)->where('is_teacher_activity', false)
             ->orderBy('sort_order')->orderBy('name')->get();
     }
 
@@ -286,7 +286,37 @@ class CoordinatorSchedule extends Component
 
         return CoordinatorSession::query()->where('school_id', auth()->user()->school_id)
             ->whereBetween('date', [$first->toDateString(), $first->endOfMonth()->toDateString()])
+            ->whereHas('activity', fn ($query) => $query->where('is_teacher_activity', false))
             ->with(['activity', 'teacher', 'slot'])->get();
+    }
+
+    /**
+     * Actividades de teachers sin alumnos del mes (Planeación de club, Junta academica…), por fecha y hora.
+     *
+     * @return \Illuminate\Support\Collection<int, CoordinatorSession>
+     */
+    #[Computed]
+    public function teacherActivities(): \Illuminate\Support\Collection
+    {
+        $first = CarbonImmutable::parse($this->month.'-01');
+
+        return CoordinatorSession::query()->where('school_id', auth()->user()->school_id)
+            ->whereBetween('date', [$first->toDateString(), $first->endOfMonth()->toDateString()])
+            ->whereHas('activity', fn ($query) => $query->where('is_teacher_activity', true))
+            ->with(['activity', 'teacher', 'slot', 'user'])->get()
+            ->sortBy(fn (CoordinatorSession $session) => $session->date->toDateString().'|'.$session->slot?->starts_at.'|'.$session->teacher?->panel_number)->values();
+    }
+
+    /** Quita la actividad de un teacher sin alumnos (su hora vuelve a estar disponible). */
+    public function removeTeacherActivity(int $sessionId, ScheduleCoordinatorHour $scheduler): void
+    {
+        $this->authorize('assignTeacherActivity', CoordinatorSession::class);
+        $session = $this->find($sessionId);
+        abort_unless((bool) $session->activity?->is_teacher_activity, 404);
+        $scheduler->delete($session);
+
+        unset($this->teacherActivities);
+        $this->dispatch('toast', type: 'success', message: __('coordination.messages.deleted'));
     }
 
     /** @return Collection<int, CoordinatorSession> */
@@ -449,6 +479,7 @@ class CoordinatorSchedule extends Component
             'summaries' => $this->summaryTab === '' ? [] : [$this->summary($this->month), $this->summary($first->subMonth()->format('Y-m'))],
             'planner' => $planner,
             'canManage' => auth()->user()->can('manage', CoordinatorSession::class),
+            'canAssignTeacherActivity' => auth()->user()->can('assignTeacherActivity', CoordinatorSession::class),
             'slotLabel' => $this->slotId ? $slots->firstWhere('id', $this->slotId)?->range() : null,
             'activityOptions' => $this->activities->mapWithKeys(fn (CoordinatorActivity $activity) => [$activity->id => $activity->name])->all(),
         ])->title(__('coordination.title'));
