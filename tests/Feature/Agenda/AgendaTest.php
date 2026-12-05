@@ -1524,6 +1524,32 @@ class AgendaTest extends TestCase
         $this->assertSame([$melissa->id => 80, $dulce->id => 40], $this->loads());
     }
 
+    public function test_reception_sees_the_other_hours_of_the_day_and_cancels_the_ones_it_marks(): void
+    {
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student();
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($ana, 10)->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($this->student(), 10)->assertDispatched('toast', type: 'success');
+        [$nine, $ten] = Booking::where('student_id', $ana->id)->orderBy('schedule_slot_id')->get()->all();
+
+        // Al cancelar la de las 9, la ventana muestra solo su otra hora del día (no la de otro alumno).
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('confirmCancel', $nine->id)
+            ->assertSee(__('agenda.form.also_cancel'))->assertViewHas('otherBookings', fn ($others) => $others->pluck('id')->all() === [$ten->id]);
+
+        // Sin marcarla, solo se cancela la de las 9; marcándola, las dos.
+        $page->call('cancel')->assertDispatched('toast', type: 'success', message: __('agenda.messages.cancelled'));
+        $this->assertSame(BookingStatus::Cancelled, $nine->refresh()->status);
+        $this->assertSame(BookingStatus::Booked, $ten->refresh()->status);
+
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        $again = Booking::where('student_id', $ana->id)->where('status', BookingStatus::Booked)->where('schedule_slot_id', $this->slots[9]->id)->sole();
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('confirmCancel', $again->id)->set('alsoCancelIds', [(string) $ten->id])->call('cancel')
+            ->assertDispatched('toast', type: 'success', message: __('agenda.messages.cancelled_many', ['count' => 2]));
+        $this->assertSame(0, Booking::where('student_id', $ana->id)->where('status', BookingStatus::Booked)->count());
+        $this->assertSame(1, Booking::where('status', BookingStatus::Booked)->count());
+    }
+
     public function test_cancelling_rebalances_the_hour(): void
     {
         $this->weights();

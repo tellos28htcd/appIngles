@@ -226,12 +226,14 @@ return [
         'cancel_title' => 'Cancelar reservación',
         'reason' => 'Motivo',
         'reason_hint' => 'Los motivos se editan en Configuración → Catálogos académicos → Motivos de cancelación.',
+        'also_cancel' => 'También tiene reservado ese día (marca las que también se cancelan):',
     ],
 
     'messages' => [
         'booked' => 'Reservación guardada: :place.',
         'waitlisted' => 'Aulas llenas: quedó en lista de espera.',
         'cancelled' => 'Reservación cancelada.',
+        'cancelled_many' => ':count reservaciones canceladas.',
         'attended' => 'Asistencia registrada.',
         'promoted' => 'El alumno pasó a :place.',
         'attendance_undone' => 'Se quitó la asistencia: regresó a Reservada.',

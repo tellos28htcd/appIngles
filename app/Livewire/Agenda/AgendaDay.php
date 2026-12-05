@@ -65,6 +65,9 @@ class AgendaDay extends Component
 
     public ?int $cancellingId = null;
 
+    /** Otras reservaciones del alumno ese día que también se cancelan (las marca Recepción). @var list<int|string> */
+    public array $alsoCancelIds = [];
+
     public ?int $reasonId = null;
 
     /** Al cancelar: reponer la práctica con el mismo teacher en el día y la hora elegidos. */
@@ -259,6 +262,7 @@ class AgendaDay extends Component
         $this->authorize('manage', Booking::class);
         $booking = $this->findBooking($bookingId);
         $this->cancellingId = $booking->id;
+        $this->alsoCancelIds = [];
         $this->makeup = false;
         $this->makeupSlotId = null;
         $this->makeupDate = max($booking->date->toDateString(), $this->today()->toDateString());
@@ -271,6 +275,8 @@ class AgendaDay extends Component
         $this->validate(['reasonId' => ['required', 'integer', Rule::in($this->reasons()->modelKeys())]], [], ['reasonId' => Str::lower(__('agenda.form.reason'))]);
 
         $booking = $this->findBooking($this->cancellingId);
+        // Las demás horas de ese día que Recepción marcó para cancelar también (con el mismo motivo).
+        $others = $this->otherBookingsOfTheDay($booking)->whereIn('id', array_map('intval', $this->alsoCancelIds));
 
         if ($this->makeup && $this->canMakeUp($booking)) {
             // Se cancela y se repone con el mismo teacher; si no se puede reponer, no se cancela.
@@ -286,6 +292,7 @@ class AgendaDay extends Component
                 return;
             }
 
+            $others->each(fn (Booking $other) => $agenda->cancel($other, $this->reasons()->find($this->reasonId), auth()->user()));
             $this->cancellingId = null;
             unset($this->bookings, $this->proposals);
             $this->dispatch('toast', type: 'success', message: __('agenda.makeup.done', ['date' => $makeup->date->translatedFormat('l j \d\e F'),
@@ -295,10 +302,23 @@ class AgendaDay extends Component
         }
 
         $agenda->cancel($booking, $this->reasons()->find($this->reasonId), auth()->user());
+        $others->each(fn (Booking $other) => $agenda->cancel($other, $this->reasons()->find($this->reasonId), auth()->user()));
 
         $this->cancellingId = null;
         unset($this->bookings, $this->proposals);
-        $this->dispatch('toast', type: 'success', message: __('agenda.messages.cancelled'));
+        $this->dispatch('toast', type: 'success', message: $others->isEmpty() ? __('agenda.messages.cancelled') : __('agenda.messages.cancelled_many', ['count' => $others->count() + 1]));
+    }
+
+    /**
+     * Las demás reservaciones del alumno ese día que aún se pueden cancelar (reservadas, sin asistencia), por hora.
+     *
+     * @return \Illuminate\Support\Collection<int, Booking>
+     */
+    private function otherBookingsOfTheDay(Booking $booking): \Illuminate\Support\Collection
+    {
+        return Booking::query()->where('student_id', $booking->student_id)->whereDate('date', $booking->date->toDateString())
+            ->whereKeyNot($booking->id)->where('status', BookingStatus::Booked)->with(['slot', 'classroom', 'teacher', 'clubSession'])->get()
+            ->sortBy(fn (Booking $other) => $other->slot?->starts_at)->values();
     }
 
     public function updatedMakeupDate(): void
@@ -633,6 +653,7 @@ class AgendaDay extends Component
                 ->sortBy(fn (Booking $booking) => $booking->slot?->starts_at.'|'.$booking->student?->fullName())->values(),
             'edit' => $this->editData(),
             'makeupData' => $this->makeupData($agenda),
+            'otherBookings' => $this->cancellingId && ($cancelling = Booking::query()->find($this->cancellingId)) ? $this->otherBookingsOfTheDay($cancelling) : collect(),
             'daySlots' => $planner->slots($school)->mapWithKeys(fn (ScheduleSlot $slot) => [$slot->id => $slot->range()])->all(),
             'canManage' => auth()->user()->can('manage', Booking::class),
             'isTeacherView' => $this->ownTeacherId() !== null,

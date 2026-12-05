@@ -415,6 +415,18 @@
         <x-ui.modal wire:model="cancellingId" :title="__('agenda.form.cancel_title')">
             <x-ui.select name="reasonId" :label="__('agenda.form.reason')" :options="$reasonOptions" :placeholder="__('students.select')" wire:model="reasonId" required />
             <p class="-mt-2 text-xs text-ink-500">{{ __('agenda.form.reason_hint') }}</p>
+            {{-- Las demás horas del alumno ese día: Recepción marca las que también se cancelan. --}}
+            @if ($otherBookings->isNotEmpty())
+                <fieldset class="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-3">
+                    <legend class="px-1 text-sm font-semibold text-ink-700">{{ __('agenda.form.also_cancel') }}</legend>
+                    @foreach ($otherBookings as $other)
+                        <label wire:key="also-{{ $other->id }}" class="flex cursor-pointer items-center gap-2 text-sm">
+                            <input type="checkbox" value="{{ $other->id }}" wire:model="alsoCancelIds" class="size-4 rounded border-line-strong text-primary-600 focus:ring-primary-500">
+                            <span><span class="font-bold tabular-nums">{{ $other->slot?->range() }}</span> · {{ $other->kind->label() }} · <span class="tabular-nums">{{ $other->activityLabel() }}</span> · {{ $other->placeLabel() }}</span>
+                        </label>
+                    @endforeach
+                </fieldset>
+            @endif
             {{-- Reponer con el mismo teacher: día y hora con lugar en su aula. --}}
             @if ($makeupData['booking'])
                 @php($makeupTeacher = (string) $makeupData['booking']->teacher?->panelName())
