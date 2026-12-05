@@ -98,6 +98,8 @@ return [
         'material_counts_as_practice' => 'La entrega de material cuenta como hora de práctica del día',
         'online_club_capacity' => 'Cupo máximo para club en línea',
         'online_club_capacity_hint' => 'Alumnos por club en línea. Vacío: el cupo del aula virtual.',
+        'access_expiry_days' => 'Días sin reservar para que caduque el acceso del alumno',
+        'access_expiry_days_hint' => 'Se cuentan desde su última reservación (antes de la primera no caduca). Lo renueva con «¿Olvidaste tu contraseña?». Vacío: no caduca.',
         'dedicated_room_hint' => 'El aula queda solo para esa actividad (sin prácticas ni otros tipos). Normalmente 1.',
         'club_min_lesson_number' => '¿A partir de cuál lección el alumno puede participar en clubes?',
         'club_min_lesson_none' => 'Desde el inicio (sin restricción)',

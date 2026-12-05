@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\UserStatus;
 use App\Models\Concerns\Auditable;
+use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -53,6 +54,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
+            'access_renewed_at' => 'datetime',
             'password' => 'hashed',
             'status' => UserStatus::class,
         ];
@@ -92,6 +94,34 @@ class User extends Authenticatable
         return $this->status === UserStatus::Active;
     }
 
+    /**
+     * Acceso del alumno caducado: Mi Instituto fija los días sin reservar y ya pasaron desde su última reservación (o
+     * desde que renovó el acceso recuperando su contraseña). Antes de su primera reservación no caduca.
+     */
+    public function accessExpired(): bool
+    {
+        $days = $this->school?->access_expiry_days;
+
+        if (! $days || $this->role?->slug !== Role::STUDENT) {
+            return false;
+        }
+
+        $lastBooking = Booking::withoutGlobalScope('school')
+            ->whereIn('student_id', Student::withoutGlobalScope('school')->where('user_id', $this->id)->select('id'))
+            ->max('created_at');
+
+        if ($lastBooking === null) {
+            return false;
+        }
+
+        $since = CarbonImmutable::parse($lastBooking);
+        if ($this->access_renewed_at !== null && $this->access_renewed_at->greaterThan($since)) {
+            $since = CarbonImmutable::parse($this->access_renewed_at);
+        }
+
+        return $since->addDays($days)->isPast();
+    }
+
     public function isPlatformAdmin(): bool
     {
         return $this->loadMissing('role')->role?->slug === Role::PLATFORM_ADMIN;
@@ -122,7 +152,7 @@ class User extends Authenticatable
     /** Cada inicio de sesión ya queda en login_logs; no se repite aquí. */
     protected function auditExcept(): array
     {
-        return ['remember_token', 'last_login_at', 'email_verified_at'];
+        return ['remember_token', 'last_login_at', 'email_verified_at', 'access_renewed_at'];
     }
 
     /** De la contraseña solo se registra que cambió, nunca su valor. */

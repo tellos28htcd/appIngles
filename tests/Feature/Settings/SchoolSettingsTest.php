@@ -83,12 +83,13 @@ class SchoolSettingsTest extends TestCase
         Livewire::test(MySchool::class)->assertSet('form.mentoring_capacity', 1)->assertSet('form.material_capacity', 1)
             ->set('form.mentoring_capacity', 0)->call('save')->assertHasErrors('form.mentoring_capacity')
             ->assertSet('form.material_counts_as_practice', true)
-            ->set('form.mentoring_capacity', 2)->set('form.material_capacity', 3)->set('form.material_counts_as_practice', false)->call('save')->assertHasNoErrors();
+            ->set('form.mentoring_capacity', 2)->set('form.material_capacity', 3)->set('form.material_counts_as_practice', false)->set('form.access_expiry_days', 30)->call('save')->assertHasNoErrors();
 
         $this->assertSame([2, 3], [$this->schoolA->fresh()->mentoring_capacity, $this->schoolA->fresh()->material_capacity]);
         $this->assertSame([1, 1], [$this->schoolB->fresh()->mentoring_capacity, $this->schoolB->fresh()->material_capacity]);
         $this->assertFalse($this->schoolA->fresh()->material_counts_as_practice);
         $this->assertTrue($this->schoolB->fresh()->material_counts_as_practice);
+        $this->assertSame([30, null], [$this->schoolA->fresh()->access_expiry_days, $this->schoolB->fresh()->access_expiry_days]);
     }
 
     public function test_other_roles_cannot_edit_my_school(): void

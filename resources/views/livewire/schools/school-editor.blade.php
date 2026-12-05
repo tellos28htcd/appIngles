@@ -178,6 +178,8 @@
                                  wire:model="form.failed_activity_policy" />
                     <x-ui.select name="form.club_min_lesson_number" :label="__('schools.fields.club_min_lesson_number')" :options="$form->lessonOptions()"
                                  :placeholder="__('schools.fields.club_min_lesson_none')" wire:model="form.club_min_lesson_number" />
+                    <x-ui.input name="form.access_expiry_days" type="number" :label="__('schools.fields.access_expiry_days')" :hint="__('schools.fields.access_expiry_days_hint')"
+                                wire:model="form.access_expiry_days" min="1" max="999" inputmode="numeric" class="tabular-nums" />
                 </div>
             </div>
         </x-ui.card>

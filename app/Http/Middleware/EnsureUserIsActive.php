@@ -9,13 +9,13 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Cierra la sesión de un usuario que fue desactivado, o cuya escuela fue
- * suspendida, mientras estaba dentro.
+ * suspendida, o cuyo acceso de alumno caducó (días sin reservar), mientras estaba dentro.
  */
 class EnsureUserIsActive
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $user = $request->user()?->loadMissing('school');
+        $user = $request->user()?->loadMissing(['school', 'role']);
 
         if ($user === null) {
             return $next($request);
@@ -24,6 +24,7 @@ class EnsureUserIsActive
         $message = match (true) {
             ! $user->isActive() => __('access.inactive'),
             $user->school !== null && ! $user->school->isActive() => __('access.school_suspended'),
+            $user->accessExpired() => __('access.expired', ['days' => $user->school->access_expiry_days]),
             default => null,
         };
 

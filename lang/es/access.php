@@ -12,6 +12,7 @@ return [
     ],
     'school_suspended' => 'Tu escuela está suspendida temporalmente. Comunícate con su administración.',
     'inactive' => 'Tu cuenta está desactivada. Comunícate con el administrador de tu escuela.',
+    'expired' => 'Tu acceso caducó: pasaron :days días desde tu última reservación. Usa «¿Olvidaste tu contraseña?» para reactivarlo.',
 
     'fields' => [
         'email' => 'Correo electrónico',

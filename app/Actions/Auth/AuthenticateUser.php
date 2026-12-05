@@ -60,6 +60,12 @@ final class AuthenticateUser
             throw ValidationException::withMessages(['email' => __('access.school_suspended')]);
         }
 
+        if ($user->accessExpired()) {
+            LoginLog::record(LoginEvent::Inactive, $email, $user, $this->request);
+
+            throw ValidationException::withMessages(['email' => __('access.expired', ['days' => $user->school->access_expiry_days])]);
+        }
+
         RateLimiter::clear($throttleKey);
 
         Auth::guard('web')->login($user, $remember);

@@ -54,6 +54,8 @@ class ResetPassword extends Component
                 $user->forceFill([
                     'password' => Hash::make($password),
                     'remember_token' => Str::random(60),
+                    // Recuperar la contraseña renueva el acceso del alumno que caducó por no reservar.
+                    'access_renewed_at' => now(),
                 ])->save();
 
                 event(new PasswordReset($user));

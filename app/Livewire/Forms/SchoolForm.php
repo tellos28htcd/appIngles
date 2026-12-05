@@ -104,6 +104,9 @@ class SchoolForm extends Form
 
     public ?int $club_min_lesson_number = null;
 
+    /** Días sin reservar (desde su última reservación) para que caduque el acceso del alumno (vacío = no caduca). */
+    public ?int $access_expiry_days = null;
+
     public function setSchool(School $school): void
     {
         $this->school = $school;
@@ -111,7 +114,7 @@ class SchoolForm extends Form
         $this->fill([
             ...$school->only([
                 'code', 'enrollment_prefix', 'name', 'state_id', 'municipality_id', 'last_folio_series_a', 'last_folio_series_b',
-                'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'online_club_capacity', 'club_min_lesson_number',
+                'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'online_club_capacity', 'club_min_lesson_number', 'access_expiry_days',
                 'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress', 'material_counts_as_practice',
             ]),
             ...array_map(fn ($value) => (string) $value, $school->only([
@@ -171,6 +174,7 @@ class SchoolForm extends Form
             'online_club_capacity' => ['nullable', 'integer', 'min:1', 'max:99'],
             'failed_activity_policy' => ['required', Rule::enum(FailedActivityPolicy::class)],
             'club_min_lesson_number' => ['nullable', 'integer', Rule::in(array_keys($this->lessonOptions()))],
+            'access_expiry_days' => ['nullable', 'integer', 'min:1', 'max:999'],
         ];
     }
 

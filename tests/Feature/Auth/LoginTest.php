@@ -2,14 +2,25 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Enums\BookingKind;
+use App\Enums\BookingStatus;
+use App\Enums\ClubModality;
 use App\Enums\LoginEvent;
 use App\Livewire\Auth\Login;
+use App\Livewire\Auth\ResetPassword;
+use App\Models\Booking;
 use App\Models\LoginLog;
 use App\Models\Role;
+use App\Models\ScheduleSlot;
+use App\Models\School;
+use App\Models\Shift;
+use App\Models\Student;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Seeders\MenuSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Password;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -162,5 +173,41 @@ class LoginTest extends TestCase
 
         $this->assertGuest();
         $this->assertDatabaseHas('login_logs', ['user_id' => $user->id, 'event' => LoginEvent::Logout->value]);
+    }
+
+    public function test_a_student_loses_access_after_the_days_without_booking_and_renews_it_with_a_password_reset(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-07-01 09:00'));
+        $school = School::factory()->create(['access_expiry_days' => 30]);
+        $user = User::factory()->create(['role_id' => Role::where('slug', Role::STUDENT)->value('id'), 'school_id' => $school->id, 'email' => 'ana@appingles.com']);
+        $student = Student::factory()->create(['school_id' => $school->id, 'user_id' => $user->id]);
+        $login = fn () => Livewire::test(Login::class)->set('email', 'ana@appingles.com')->set('password', 'password')->call('login');
+
+        // Antes de su primera reservación no caduca, aunque pasen los días.
+        $this->travel(40)->days();
+        $login()->assertHasNoErrors();
+        auth()->logout();
+
+        $shift = Shift::create(['school_id' => $school->id, 'name' => 'Matutino', 'sort_order' => 1, 'is_active' => true]);
+        $slot = ScheduleSlot::create(['school_id' => $school->id, 'shift_id' => $shift->id, 'number' => 1, 'starts_at' => '09:00:00', 'ends_at' => '10:00:00', 'is_active' => true]);
+        Booking::create(['school_id' => $school->id, 'student_id' => $student->id, 'date' => now()->toDateString(), 'schedule_slot_id' => $slot->id,
+            'kind' => BookingKind::Session, 'modality' => ClubModality::InPerson, 'status' => BookingStatus::Attended]);
+
+        // 30 días después de su última reservación aún entra; al día 31, no (y si ya estaba dentro, se le cierra la sesión).
+        $this->travel(30)->days();
+        $login()->assertHasNoErrors();
+        $this->travel(1)->days();
+        $this->get(route('dashboard'))->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->assertSame(__('access.expired', ['days' => 30]), $login()->assertHasErrors('email')->errors()->first('email'));
+        $this->assertDatabaseHas('login_logs', ['user_id' => $user->id, 'event' => LoginEvent::Inactive->value]);
+
+        // Recuperar la contraseña renueva el acceso.
+        Livewire::test(ResetPassword::class, ['token' => Password::createToken($user)])->set('email', $user->email)
+            ->set('password', 'NuevaClave2026')->set('password_confirmation', 'NuevaClave2026')->call('resetPassword')->assertHasNoErrors();
+        Livewire::test(Login::class)->set('email', 'ana@appingles.com')->set('password', 'NuevaClave2026')->call('login')->assertHasNoErrors();
+
+        // Otros roles no caducan.
+        $this->assertFalse(User::factory()->create(['role_id' => Role::where('slug', Role::RECEPTION)->value('id'), 'school_id' => $school->id])->accessExpired());
     }
 }

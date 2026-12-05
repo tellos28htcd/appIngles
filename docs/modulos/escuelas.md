@@ -45,3 +45,8 @@ Fuente: `Información general.xlsx` (pestañas *Configuración Generales* y *Con
 ## Dudas abiertas
 - Opciones de reservación: el Excel dice "antes de las 20:00 del día anterior / 2 h antes" y la imagen del sistema actual "solo 24 h antes / a cualquier hora". Se implementaron las de la imagen.
 - "Cantidad máxima de sesiones por alumno": ¿por día, por semana o simultáneas?
+
+## Caducidad del acceso del alumno (5-dic-2026)
+- Mi Instituto → "Días sin reservar para que caduque el acceso del alumno" (`schools.access_expiry_days`; vacío = no caduca).
+- Solo rol Alumno. Antes de su primera reservación no caduca. Se cuentan los días desde su última reservación (la haga él o Recepción); al pasarlos no puede iniciar sesión y, si estaba dentro, se le cierra la sesión (queda en login_logs como "inactivo").
+- Lo renueva con "¿Olvidaste tu contraseña?": al restablecerla se guarda `users.access_renewed_at` y los días vuelven a contar desde ahí.

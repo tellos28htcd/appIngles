@@ -28,7 +28,7 @@ use Illuminate\Support\Str;
     'logo_path', 'brand_primary', 'brand_accent',
     'session_capacity', 'timezone', 'currency',
     'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress',
-    'course_end_from', 'self_booking', 'max_sessions_scope', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'material_counts_as_practice', 'online_club_capacity', 'failed_activity_policy', 'club_min_lesson_number',
+    'course_end_from', 'self_booking', 'max_sessions_scope', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'material_counts_as_practice', 'online_club_capacity', 'failed_activity_policy', 'club_min_lesson_number', 'access_expiry_days',
     'status',
 ])]
 class School extends Model
@@ -59,6 +59,7 @@ class School extends Model
             'material_counts_as_practice' => 'boolean',
             'online_club_capacity' => 'integer',
             'club_min_lesson_number' => 'integer',
+            'access_expiry_days' => 'integer',
             'last_folio_series_a' => 'integer',
             'last_folio_series_b' => 'integer',
             'last_enrollment_sequence' => 'integer',
