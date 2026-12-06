@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Forms;
 
+use App\Actions\Agenda\WaitlistOffers;
 use App\Actions\Catalogs\CopyBaseCatalogs;
 use App\Enums\CourseEndFrom;
 use App\Enums\FailedActivityPolicy;
@@ -107,6 +108,9 @@ class SchoolForm extends Form
     /** Días sin reservar (desde su última reservación) para que caduque el acceso del alumno (vacío = no caduca). */
     public ?int $access_expiry_days = null;
 
+    /** Minutos que tiene el alumno para aceptar el lugar ofrecido desde la lista de espera (1 a 10). */
+    public int $waitlist_offer_minutes = 10;
+
     public function setSchool(School $school): void
     {
         $this->school = $school;
@@ -114,7 +118,7 @@ class SchoolForm extends Form
         $this->fill([
             ...$school->only([
                 'code', 'enrollment_prefix', 'name', 'state_id', 'municipality_id', 'last_folio_series_a', 'last_folio_series_b',
-                'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'online_club_capacity', 'club_min_lesson_number', 'access_expiry_days',
+                'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'online_club_capacity', 'club_min_lesson_number', 'access_expiry_days', 'waitlist_offer_minutes',
                 'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress', 'material_counts_as_practice',
             ]),
             ...array_map(fn ($value) => (string) $value, $school->only([
@@ -175,6 +179,7 @@ class SchoolForm extends Form
             'failed_activity_policy' => ['required', Rule::enum(FailedActivityPolicy::class)],
             'club_min_lesson_number' => ['nullable', 'integer', Rule::in(array_keys($this->lessonOptions()))],
             'access_expiry_days' => ['nullable', 'integer', 'min:1', 'max:999'],
+            'waitlist_offer_minutes' => ['required', 'integer', 'min:1', 'max:'.WaitlistOffers::MAX_MINUTES],
         ];
     }
 

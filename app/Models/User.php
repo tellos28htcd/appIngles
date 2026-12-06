@@ -14,13 +14,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
+use NotificationChannels\WebPush\HasPushSubscriptions;
 
 #[Fillable(['role_id', 'school_id', 'first_name', 'last_name', 'second_last_name', 'name', 'email', 'notes', 'password', 'status'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use Auditable, HasFactory, Notifiable;
+    use Auditable, HasFactory, HasPushSubscriptions, Notifiable;
 
     /**
      * Relaciones que, si tienen registros, impiden eliminar al usuario (RN-24).

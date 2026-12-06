@@ -100,6 +100,8 @@ return [
         'online_club_capacity_hint' => 'Alumnos por club en línea. Vacío: el cupo del aula virtual.',
         'access_expiry_days' => 'Días sin reservar para que caduque el acceso del alumno',
         'access_expiry_days_hint' => 'Se cuentan desde su última reservación (antes de la primera no caduca). Lo renueva con «¿Olvidaste tu contraseña?». Vacío: no caduca.',
+        'waitlist_offer_minutes' => 'Minutos para aceptar el lugar de la lista de espera',
+        'waitlist_offer_minutes_hint' => 'Al liberarse un lugar se le aparta al primero de la lista de espera; si no lo acepta en estos minutos (máximo 10), pasa al siguiente. Fuera del horario de la escuela el aviso sale a la primera hora del panel.',
         'dedicated_room_hint' => 'El aula queda solo para esa actividad (sin prácticas ni otros tipos). Normalmente 1.',
         'club_min_lesson_number' => '¿A partir de cuál lección el alumno puede participar en clubes?',
         'club_min_lesson_none' => 'Desde el inicio (sin restricción)',

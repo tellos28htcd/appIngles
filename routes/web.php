@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Agenda\WaitlistOfferResponseController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\StudentAbsencePrintController;
 use App\Http\Controllers\StudentImportTemplateController;
@@ -7,6 +8,7 @@ use App\Http\Controllers\StudentPhotoController;
 use App\Http\Controllers\TeacherPhotoController;
 use App\Livewire\Agenda\AgendaDay;
 use App\Livewire\Agenda\MyAgenda;
+use App\Livewire\Agenda\WaitlistOfferPage;
 use App\Livewire\Audit\AuditLogIndex;
 use App\Livewire\Auth\AcceptInvitation;
 use App\Livewire\Auth\ForgotPassword;
@@ -55,6 +57,12 @@ Route::middleware('guest')->group(function () {
 // Enlaces que llegan por correo: se abren aunque haya otra sesión iniciada (la pantalla ofrece cerrarla).
 Route::livewire('/restablecer-contrasena/{token}', ResetPassword::class)->name('password.reset');
 Route::livewire('/crear-contrasena/{token}', AcceptInvitation::class)->name('invitation.accept');
+
+// Lugar ofrecido desde la lista de espera (enlace del correo y del push): el token identifica al alumno. Los botones del
+// push contestan por POST desde el service worker (sin CSRF; ver bootstrap/app.php).
+Route::livewire('/lugar-disponible/{token}', WaitlistOfferPage::class)->name('waitlist-offer.show');
+Route::post('/lugar-disponible/{token}/respuesta', WaitlistOfferResponseController::class)
+    ->middleware('throttle:20,1')->name('waitlist-offer.respond');
 
 Route::middleware(['auth', 'auth.session', 'active', 'menu.access'])->group(function () {
     Route::livewire('/inicio', Dashboard::class)->name('dashboard');

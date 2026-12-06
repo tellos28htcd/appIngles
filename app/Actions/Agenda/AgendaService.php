@@ -27,7 +27,6 @@ use App\Models\Teacher;
 use App\Models\TeacherAvailability;
 use App\Models\User;
 use App\Notifications\BookingMoved;
-use App\Notifications\WaitlistPromoted;
 use App\Support\ProgressPath;
 use App\Support\RoomBalancer;
 use Carbon\CarbonImmutable;
@@ -35,9 +34,7 @@ use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 /**
  * Agenda: lugares disponibles, reservación, cancelación, asistencia y lista de espera.
@@ -1540,7 +1537,8 @@ final class AgendaService
     {
         abort_if($booking->status === BookingStatus::Cancelled, 422);
 
-        $booking->update(['status' => BookingStatus::Cancelled, 'cancellation_reason_id' => $reason?->id, 'cancelled_at' => now()]);
+        $booking->update(['status' => BookingStatus::Cancelled, 'cancellation_reason_id' => $reason?->id, 'cancelled_at' => now(),
+            'offer_opens_at' => null, 'offer_expires_at' => null, 'offer_notified_at' => null, 'offer_token' => null]);
         $this->log($booking, 'cancelled', $reason?->name, $user);
 
         if ($booking->kind->usesPracticeRoom() && ! $booking->is_waitlist && $booking->slot) {
@@ -1554,10 +1552,11 @@ final class AgendaService
     }
 
     /**
-     * Se liberó un lugar a esa hora: los alumnos de la lista de espera pasan solos a un aula con lugar, en el orden en
-     * que reservaron, mientras la clase no termine. A cada uno se le avisa por correo y en el sistema.
+     * Se liberó un lugar a esa hora: a los alumnos de la lista de espera se les aparta un aula con lugar, en el orden en
+     * que reservaron, mientras la clase no termine. No queda reservado hasta que el alumno acepta (WaitlistOffers): se
+     * le avisa por push, correo y en el sistema, y tiene los minutos de Mi Instituto para contestar.
      *
-     * @return list<Booking> los que pasaron
+     * @return list<Booking> a los que se les ofreció el lugar
      */
     public function fillFromWaitlist(School $school, CarbonInterface $date, ScheduleSlot $slot, ?User $user): array
     {
@@ -1568,6 +1567,7 @@ final class AgendaService
         $waiting = Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
             ->where('schedule_slot_id', $slot->id)->where('is_waitlist', true)->active()->with('student')->orderBy('created_at')->orderBy('id')->get();
         $promoted = [];
+        $offers = app(WaitlistOffers::class);
 
         foreach ($waiting as $booking) {
             // La del Field Trip espera lugar en su club; las demás, un aula de práctica.
@@ -1578,8 +1578,9 @@ final class AgendaService
             if (! $placed) {
                 continue;
             }
+            $offers->prepare($school, $booking, $slot);
             $booking->save();
-            $this->log($booking, 'promoted', $booking->load('classroom')->placeLabel(), $user);
+            $this->log($booking, 'offered', $booking->load('classroom')->placeLabel(), $user);
             $promoted[] = $booking;
         }
 
@@ -1589,29 +1590,10 @@ final class AgendaService
 
         $this->rebalance($school, $date, $slot, $user, quiet: array_map(fn (Booking $booking) => $booking->id, $promoted));
         foreach ($promoted as $booking) {
-            $this->notifyPromoted($booking->refresh()->load('classroom'), $slot);
+            $offers->notifyIfOpen($booking->refresh()->load('classroom'));
         }
 
         return $promoted;
-    }
-
-    /** Aviso al alumno que pasó de la lista de espera: en el sistema (si tiene cuenta) y por correo. */
-    private function notifyPromoted(Booking $booking, ScheduleSlot $slot): void
-    {
-        $student = Student::withoutGlobalScope('school')->with('user')->find($booking->student_id);
-        $teacher = (string) Teacher::withoutGlobalScope('school')->find($booking->teacher_id)?->panelName();
-        $notification = new WaitlistPromoted($booking->setRelation('student', $student), $slot, $teacher);
-
-        // Un correo que no sale no debe impedir el cambio: se registra y se sigue.
-        try {
-            if ($student?->user) {
-                $student->user->notify($notification);
-            } elseif ($student?->email) {
-                Notification::route('mail', $student->email)->notify($notification);
-            }
-        } catch (Throwable $exception) {
-            report($exception);
-        }
     }
 
     public function markAttended(Booking $booking, ?User $user): void

@@ -21,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
             ThrottleRequests::using('web'),
         ]);
 
+        // Botones del push (service worker): el token de la oferta autentica la respuesta.
+        $middleware->validateCsrfTokens(except: ['lugar-disponible/*/respuesta']);
+
         $middleware->alias([
             'active' => EnsureUserIsActive::class,
             'menu.access' => EnsureMenuAccess::class,

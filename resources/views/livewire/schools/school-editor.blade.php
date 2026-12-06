@@ -180,6 +180,8 @@
                                  :placeholder="__('schools.fields.club_min_lesson_none')" wire:model="form.club_min_lesson_number" />
                     <x-ui.input name="form.access_expiry_days" type="number" :label="__('schools.fields.access_expiry_days')" :hint="__('schools.fields.access_expiry_days_hint')"
                                 wire:model="form.access_expiry_days" min="1" max="999" inputmode="numeric" class="tabular-nums" />
+                    <x-ui.input name="form.waitlist_offer_minutes" type="number" :label="__('schools.fields.waitlist_offer_minutes')" :hint="__('schools.fields.waitlist_offer_minutes_hint')"
+                                wire:model="form.waitlist_offer_minutes" min="1" max="10" inputmode="numeric" class="tabular-nums" required />
                 </div>
             </div>
         </x-ui.card>

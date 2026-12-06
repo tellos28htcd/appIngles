@@ -50,3 +50,8 @@ Fuente: `Información general.xlsx` (pestañas *Configuración Generales* y *Con
 - Mi Instituto → "Días sin reservar para que caduque el acceso del alumno" (`schools.access_expiry_days`; vacío = no caduca).
 - Solo rol Alumno. Antes de su primera reservación no caduca. Se cuentan los días desde su última reservación (la haga él o Recepción); al pasarlos no puede iniciar sesión y, si estaba dentro, se le cierra la sesión (queda en login_logs como "inactivo").
 - Lo renueva con "¿Olvidaste tu contraseña?": al restablecerla se guarda `users.access_renewed_at` y los días vuelven a contar desde ahí.
+
+## Minutos para aceptar el lugar de la lista de espera (5-dic-2026)
+- Mi Instituto → "Minutos para aceptar el lugar de la lista de espera" (`schools.waitlist_offer_minutes`; 10 por omisión, de 1 a 10).
+- Al liberarse un lugar se le aparta al primero de la lista de espera; si no lo acepta en esos minutos, se cancela y pasa al siguiente (detalle en docs/modulos/agenda.md).
+- Avisos push (PWA genérica "AppIngles", `public/manifest.webmanifest` y `public/sw.js`): en cada servidor se generan una vez las llaves con `php artisan webpush:vapid` (quedan en .env: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`; `VAPID_SUBJECT=mailto:…`). Sin llaves no se manda push (quedan correo y sistema). Requiere HTTPS y el cron de `schedule:run` cada minuto.

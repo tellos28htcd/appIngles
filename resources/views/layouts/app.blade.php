@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ?? '' }} · {{ $brand->name }}</title>
     @include('layouts.partials.brand', ['school' => $brand])
+    @include('layouts.partials.pwa')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
@@ -86,6 +87,7 @@
     @auth
         <livewire:birthday-greeting />
         <livewire:booking-notices />
+        <livewire:waitlist-offer-notices />
     @endauth
 
     <x-ui.toasts />

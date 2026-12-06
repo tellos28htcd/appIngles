@@ -64,7 +64,7 @@ class SecurityHardeningTest extends TestCase
 
     public function test_no_internal_page_opens_without_a_session(): void
     {
-        $public = ['login', 'password.request', 'password.reset', 'invitation.accept', 'storage.local', 'storage.local.upload', 'up'];
+        $public = ['login', 'password.request', 'password.reset', 'invitation.accept', 'waitlist-offer.show', 'storage.local', 'storage.local.upload', 'up'];
         $checked = 0;
 
         foreach (app('router')->getRoutes() as $route) {

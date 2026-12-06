@@ -13,6 +13,8 @@
     @if (! $this->student)
         <x-ui.empty-state icon="calendar" :title="__('agenda.no_student')" />
     @else
+        <livewire:push-subscriptions />
+
         @if ($nextActivity)
             {{-- La siguiente actividad, con letra grande. --}}
             <p class="flex flex-wrap items-baseline gap-2 rounded-xl border border-primary-200 bg-primary-50 px-4 py-3">
@@ -84,6 +86,9 @@
                                             @endif
                                             @if ($booking->is_waitlist)
                                                 <span class="block text-xs text-warning-700">{{ __('agenda.waitlist_note') }}</span>
+                                            @endif
+                                            @if ($booking->hasPendingOffer())
+                                                <span class="block text-xs font-bold text-warning-700">{{ $booking->offerLabel() }}</span>
                                             @endif
                                         </td>
                                         <td class="whitespace-nowrap px-4 py-1.5 font-semibold">{{ $booking->teacher?->panelName() ?? '—' }}</td>

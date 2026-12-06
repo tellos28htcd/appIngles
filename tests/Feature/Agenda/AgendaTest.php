@@ -17,14 +17,17 @@ use App\Enums\SelfBooking;
 use App\Enums\TeacherIncidentType;
 use App\Livewire\Agenda\AgendaDay;
 use App\Livewire\Agenda\MyAgenda;
+use App\Livewire\Agenda\WaitlistOfferPage;
 use App\Livewire\BookingNotices;
 use App\Livewire\Catalogs\PracticesTab;
 use App\Livewire\Catalogs\WeightsTab;
 use App\Livewire\Kardex\GradesDay;
+use App\Livewire\PushSubscriptions;
 use App\Livewire\Settings\ClassroomIndex;
 use App\Livewire\Students\StudentShow;
 use App\Livewire\Teachers\CoordinatorSchedule;
 use App\Livewire\Teachers\TeacherIncidentIndex;
+use App\Livewire\WaitlistOfferNotices;
 use App\Models\Activity;
 use App\Models\Book;
 use App\Models\Booking;
@@ -39,6 +42,7 @@ use App\Models\Grade;
 use App\Models\KardexEntry;
 use App\Models\Lesson;
 use App\Models\Practice;
+use App\Models\PushSubscription;
 use App\Models\Role;
 use App\Models\ScheduleSlot;
 use App\Models\School;
@@ -50,7 +54,7 @@ use App\Models\TeacherIncident;
 use App\Models\TeacherScheduleBlock;
 use App\Models\User;
 use App\Notifications\BookingMoved;
-use App\Notifications\WaitlistPromoted;
+use App\Notifications\WaitlistOffered;
 use App\Support\ProgressPath;
 use Carbon\CarbonImmutable;
 use Database\Seeders\MenuSeeder;
@@ -60,6 +64,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use NotificationChannels\WebPush\WebPushChannel;
 use Tests\TestCase;
 
 class AgendaTest extends TestCase
@@ -394,7 +399,7 @@ class AgendaTest extends TestCase
         $this->assertTrue($waiting->is_waitlist);
         $this->assertSame(__('agenda.waitlist'), $waiting->placeLabel());
 
-        // Se libera un lugar: el de la lista de espera pasa solo a esa aula (ya no queda nada que proponer).
+        // Se libera un lugar: al de la lista de espera se le aparta esa aula y se le ofrece (ya no queda nada que proponer).
         $freed = Booking::where('student_id', $students[0]->id)->sole();
         Livewire::test(AgendaDay::class)->set('date', self::MONDAY)
             ->call('confirmCancel', $freed->id)->assertSet('reasonId', $this->reasons['notice']->id)->set('reasonId', $this->reasons['no_show']->id)->call('cancel')
@@ -403,7 +408,7 @@ class AgendaTest extends TestCase
         $waiting->refresh();
         $this->assertFalse($waiting->is_waitlist);
         $this->assertSame($freed->classroom_id, $waiting->classroom_id);
-        $this->assertSame(['waitlisted', 'promoted'], $waiting->events()->pluck('event')->all());
+        $this->assertSame(['waitlisted', 'offered'], $waiting->events()->pluck('event')->all());
         $this->assertSame(['booked', 'cancelled'], $freed->events()->pluck('event')->all());
     }
 
@@ -1042,35 +1047,95 @@ class AgendaTest extends TestCase
         $this->assertSame([$seat->classroom_id, $seat->teacher_id], [$waiting->classroom_id, $waiting->teacher_id]);
     }
 
-    public function test_when_a_seat_is_freed_the_waitlist_student_takes_it_alone_and_is_notified(): void
+    public function test_when_a_seat_is_freed_the_waitlist_student_gets_an_offer_to_accept_or_decline(): void
     {
         Notification::fake();
+        config(['webpush.vapid.public_key' => 'test-public-key']);
         $this->school->update(['books_without_classroom' => true, 'session_capacity' => 1]);
-        $this->actingAs($this->user(Role::RECEPTION));
+        $this->actingAs($reception = $this->user(Role::RECEPTION));
         [$ana, $luis] = [$this->student(), $this->student()];
         $sofia = $this->student($this->user(Role::STUDENT));
         $pedro = Student::factory()->create(['school_id' => $this->school->id, 'user_id' => null, 'email' => 'pedro@appingles.com']);
+        $maria = $this->student($this->user(Role::STUDENT));
+        $jose = $this->student($this->user(Role::STUDENT));
 
         $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
         $this->receptionBooks($luis, 9)->assertDispatched('toast', type: 'success');
-        $this->receptionBooks($sofia, 9)->assertDispatched('toast', type: 'warning');
-        $this->receptionBooks($pedro, 9)->assertDispatched('toast', type: 'warning');
+        foreach ([$sofia, $pedro, $maria, $jose] as $waiting) {
+            $this->receptionBooks($waiting, 9)->assertDispatched('toast', type: 'warning');
+        }
+        $offerOf = fn (Student $student) => Booking::where('student_id', $student->id)->latest('id')->first();
 
-        // Ana cancela: Sofía (la primera en la lista de espera) pasa sola a su aula; Pedro sigue esperando.
-        app(AgendaService::class)->cancel(Booking::where('student_id', $ana->id)->sole(), $this->reasons['notice'], null);
-        $seat = Booking::where('student_id', $sofia->id)->sole();
+        // Sofía activa los avisos en su celular.
+        $this->actingAs($sofia->user);
+        Livewire::test(PushSubscriptions::class)->call('subscribe', [
+            'endpoint' => 'https://fcm.googleapis.com/fcm/send/sofia', 'keys' => ['p256dh' => 'BPublicKey', 'auth' => 'authToken'], 'contentEncoding' => 'aes128gcm',
+        ])->assertHasNoErrors();
+        $this->assertSame($this->school->id, PushSubscription::where('subscribable_id', $sofia->user_id)->sole()->school_id);
+
+        // Domingo (sin panel): Ana cancela; a Sofía se le aparta el lugar, pero el aviso sale el lunes a la primera hora del panel.
+        app(AgendaService::class)->cancel($offerOf($ana), $this->reasons['notice'], null);
+        $seat = $offerOf($sofia);
         $this->assertFalse($seat->is_waitlist);
-        $this->assertNotNull($seat->classroom_id);
-        $this->assertTrue(Booking::where('student_id', $pedro->id)->sole()->is_waitlist);
-        $this->assertSame(['waitlisted', 'promoted'], $seat->events()->pluck('event')->all());
-        Notification::assertSentTo($sofia->user, WaitlistPromoted::class, fn ($notification, array $channels) => $channels === ['database', 'mail']);
+        $this->assertTrue($seat->hasPendingOffer());
+        $this->assertFalse($seat->offerIsOpen());
+        $this->assertSame(self::MONDAY.' 09:00', $seat->offer_opens_at->setTimezone('America/Mexico_City')->format('Y-m-d H:i'));
+        $this->assertSame(self::MONDAY.' 09:10', $seat->offer_expires_at->setTimezone('America/Mexico_City')->format('Y-m-d H:i'));
+        $this->assertSame(['waitlisted', 'offered'], $seat->events()->pluck('event')->all());
+        Notification::assertNothingSent();
+        $this->assertCount(0, Livewire::test(WaitlistOfferNotices::class)->instance()->offers);
 
-        // Luis también cancela: Pedro (sin cuenta) pasa y recibe el aviso por correo.
-        app(AgendaService::class)->cancel(Booking::where('student_id', $luis->id)->sole(), $this->reasons['notice'], null);
-        $this->assertFalse(Booking::where('student_id', $pedro->id)->sole()->is_waitlist);
-        Notification::assertSentOnDemand(WaitlistPromoted::class, fn ($notification, array $channels, object $notifiable) => $notifiable->routes['mail'] === 'pedro@appingles.com');
+        // Lunes 09:00: la tarea de cada minuto le avisa (push, correo y en el sistema) y Sofía acepta en la ventana.
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 09:00', 'America/Mexico_City'));
+        $this->artisan('agenda:waitlist-offers')->assertSuccessful();
+        Notification::assertSentTo($sofia->user, WaitlistOffered::class, fn ($notification, array $channels) => $channels === ['database', 'mail', WebPushChannel::class]);
+        Livewire::test(WaitlistOfferNotices::class)->assertSee(__('agenda.offer.accept'))
+            ->call('accept', $seat->id)->assertDispatched('toast', type: 'success', message: __('agenda.offer.accepted'));
+        $seat->refresh();
+        $this->assertFalse($seat->hasPendingOffer());
+        $this->assertNull($seat->offer_token);
+        $this->assertSame(['waitlisted', 'offered', 'accepted'], $seat->events()->pluck('event')->all());
 
-        // Ya terminada la clase, nadie pasa solo.
+        // 09:01: Luis cancela; Pedro (sin cuenta) recibe el aviso por correo al momento y lo rechaza desde el enlace.
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 09:01', 'America/Mexico_City'));
+        app(AgendaService::class)->cancel($offerOf($luis), $this->reasons['notice'], null);
+        $pedroSeat = $offerOf($pedro);
+        $this->assertTrue($pedroSeat->offerIsOpen());
+        Notification::assertSentOnDemand(WaitlistOffered::class, fn ($notification, array $channels, object $notifiable) => $notifiable->routes['mail'] === 'pedro@appingles.com');
+        auth()->logout();
+        Livewire::test(WaitlistOfferPage::class, ['token' => $pedroSeat->offer_token])->assertSee(__('agenda.offer.until', ['until' => '09:11']))
+            ->call('decline')->assertSet('answer', 'declined');
+        $pedroSeat->refresh();
+        $this->assertSame(BookingStatus::Cancelled, $pedroSeat->status);
+        $this->assertSame(['waitlisted', 'offered', 'offer_declined', 'cancelled'], $pedroSeat->events()->pluck('event')->all());
+        Livewire::test(WaitlistOfferPage::class, ['token' => str_repeat('x', 64)])->assertSee(__('agenda.offer.not_found'));
+
+        // El lugar pasa a María, que no contesta: a los 10 minutos vence, se cancela y pasa a José (con los 3 minutos de Mi Instituto).
+        $mariaSeat = $offerOf($maria);
+        $this->assertTrue($mariaSeat->offerIsOpen());
+        $this->school->update(['waitlist_offer_minutes' => 3]);
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 09:12', 'America/Mexico_City'));
+        $this->artisan('agenda:waitlist-offers')->assertSuccessful();
+        $this->assertSame(['waitlisted', 'offered', 'offer_expired', 'cancelled'], $mariaSeat->events()->pluck('event')->all());
+        $joseSeat = $offerOf($jose);
+        $this->assertSame(self::MONDAY.' 09:15', $joseSeat->offer_expires_at->setTimezone('America/Mexico_City')->format('Y-m-d H:i'));
+        $this->assertSame($offerOf($luis)->classroom_id, $joseSeat->classroom_id);
+
+        // Otra escuela no ve ni contesta la oferta de José.
+        $other = School::factory()->create();
+        $this->actingAs($this->user(Role::STUDENT, $other));
+        Livewire::test(WaitlistOfferNotices::class)->call('accept', $joseSeat->id)->assertStatus(404);
+        $this->assertTrue($joseSeat->refresh()->hasPendingOffer());
+
+        // José acepta con el botón del push (POST con el token, sin sesión); la oferta ya no se puede volver a contestar.
+        auth()->logout();
+        $this->postJson(route('waitlist-offer.respond', $joseSeat->offer_token), ['answer' => 'accept'])
+            ->assertOk()->assertJson(['message' => __('agenda.offer.accepted')]);
+        $this->assertSame(['waitlisted', 'offered', 'accepted'], $joseSeat->events()->pluck('event')->all());
+        $this->postJson(route('waitlist-offer.respond', str_repeat('y', 64)), ['answer' => 'decline'])->assertNotFound();
+
+        // Ya terminada la clase, a nadie se le ofrece el lugar.
+        $this->actingAs($reception);
         $late = $this->student();
         $this->receptionBooks($late, 10)->assertDispatched('toast', type: 'success');
         $waiting = $this->student();

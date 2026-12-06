@@ -173,6 +173,9 @@
                                             @else
                                                 <span @class(['font-bold', 'text-warning-700' => $booking->is_waitlist && $active])>{{ $place }}</span>
                                             @endif
+                                            @if ($booking->hasPendingOffer())
+                                                <span class="block text-xs font-bold text-warning-700">{{ $booking->offerLabel() }}</span>
+                                            @endif
                                             @if ($isHybrid)
                                                 <span @class(['text-sm', 'font-semibold text-info-700' => $isOnline, 'text-ink-700' => ! $isOnline])>({{ __('agenda.hybrid_mode', ['modality' => \Illuminate\Support\Str::lower(__($isOnline ? 'agenda.online' : 'agenda.in_person'))]) }})</span>
                                             @elseif ($isOnline)

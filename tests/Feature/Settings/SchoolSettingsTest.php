@@ -83,6 +83,9 @@ class SchoolSettingsTest extends TestCase
         Livewire::test(MySchool::class)->assertSet('form.mentoring_capacity', 1)->assertSet('form.material_capacity', 1)
             ->set('form.mentoring_capacity', 0)->call('save')->assertHasErrors('form.mentoring_capacity')
             ->assertSet('form.material_counts_as_practice', true)
+            // Minutos para aceptar el lugar de la lista de espera: 10 por omisión, máximo 10.
+            ->assertSet('form.waitlist_offer_minutes', 10)->set('form.waitlist_offer_minutes', 11)->call('save')->assertHasErrors('form.waitlist_offer_minutes')
+            ->set('form.waitlist_offer_minutes', 5)
             ->set('form.mentoring_capacity', 2)->set('form.material_capacity', 3)->set('form.material_counts_as_practice', false)->set('form.access_expiry_days', 30)->call('save')->assertHasNoErrors();
 
         $this->assertSame([2, 3], [$this->schoolA->fresh()->mentoring_capacity, $this->schoolA->fresh()->material_capacity]);
@@ -90,6 +93,7 @@ class SchoolSettingsTest extends TestCase
         $this->assertFalse($this->schoolA->fresh()->material_counts_as_practice);
         $this->assertTrue($this->schoolB->fresh()->material_counts_as_practice);
         $this->assertSame([30, null], [$this->schoolA->fresh()->access_expiry_days, $this->schoolB->fresh()->access_expiry_days]);
+        $this->assertSame([5, 10], [$this->schoolA->fresh()->waitlist_offer_minutes, $this->schoolB->fresh()->waitlist_offer_minutes]);
     }
 
     public function test_other_roles_cannot_edit_my_school(): void

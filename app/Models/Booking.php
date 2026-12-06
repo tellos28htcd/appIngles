@@ -8,6 +8,7 @@ use App\Enums\ClubModality;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToSchool;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,9 +20,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'school_id', 'student_id', 'date', 'schedule_slot_id', 'kind', 'modality', 'teacher_availability_id', 'club_session_id',
-    'teacher_id', 'classroom_id', 'virtual_room', 'is_waitlist', 'keeps_teacher', 'status', 'cancellation_reason_id', 'cancelled_at', 'ungraded_reason_id', 'ungraded_comment',
+    'teacher_id', 'classroom_id', 'virtual_room', 'is_waitlist', 'offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token', 'keeps_teacher', 'status', 'cancellation_reason_id', 'cancelled_at', 'ungraded_reason_id', 'ungraded_comment',
     'book_id', 'lesson_id', 'activity_number', 'booked_by_reception', 'user_id',
 ])]
+#[Hidden(['offer_token'])]
 class Booking extends Model
 {
     use Auditable, BelongsToSchool;
@@ -30,6 +32,9 @@ class Booking extends Model
     {
         return [
             'date' => 'date',
+            'offer_opens_at' => 'datetime',
+            'offer_expires_at' => 'datetime',
+            'offer_notified_at' => 'datetime',
             'kind' => BookingKind::class,
             'modality' => ClubModality::class,
             'status' => BookingStatus::class,
@@ -147,6 +152,34 @@ class Booking extends Model
     }
 
     /** Solo una reservación pendiente (sin asistencia ni cancelación) se puede cambiar de aula o de alumno. */
+    /** Tiene un lugar ofrecido desde la lista de espera que aún no acepta ni rechaza (el lugar queda apartado). */
+    public function hasPendingOffer(): bool
+    {
+        return $this->offer_expires_at !== null && $this->status === BookingStatus::Booked;
+    }
+
+    /** La oferta ya se le avisó al alumno (fuera del horario de la escuela espera a la primera hora del panel). */
+    public function offerIsOpen(): bool
+    {
+        return $this->hasPendingOffer() && $this->offer_opens_at !== null && $this->offer_opens_at->lte(now());
+    }
+
+    /** Leyenda del lugar ofrecido: hasta qué hora puede contestar o, si aún no se le avisa, a qué hora se le avisa. */
+    public function offerLabel(): string
+    {
+        $timezone = School::withoutGlobalScopes()->whereKey($this->school_id)->value('timezone') ?: config('appingles.timezone');
+
+        return $this->offerIsOpen()
+            ? __('agenda.offer.pending_badge', ['until' => $this->offer_expires_at->setTimezone($timezone)->format('H:i')])
+            : __('agenda.offer.pending_badge_waiting', ['opens' => $this->offer_opens_at?->setTimezone($timezone)->translatedFormat('D j, H:i')]);
+    }
+
+    /** @return list<string> */
+    protected function auditExcept(): array
+    {
+        return ['offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token'];
+    }
+
     public function canBeChanged(): bool
     {
         return $this->status === BookingStatus::Booked;
