@@ -1445,7 +1445,18 @@ class AgendaTest extends TestCase
             ->assertDispatched('toast', type: 'success');
         $page->set('idleActivity.'.$busyTeacher.'|'.$this->slots[10]->id, (string) $meeting->id)->call('assignActivity', $busyTeacher, $this->slots[10]->id)
             ->assertDispatched('toast', type: 'error', message: __('coordination.validation.teacher_has_students'));
-        $this->assertSame(2, CoordinatorSession::count());
+        // A las 10, el que no tiene alumnos sale en amarillo en el encabezado de la hora: clic y se le asigna ahí la actividad.
+        $idleAtTen = $busyTeacher === $melissa->id ? $dulce->id : $melissa->id;
+        $page->assertSeeHtml('wire:click="pickIdle('.$idleAtTen.', '.$this->slots[10]->id.')"')
+            ->call('pickIdle', $idleAtTen, $this->slots[10]->id)->assertSet('idlePick.teacher_id', $idleAtTen)
+            ->set('idleActivity.'.$idleAtTen.'|'.$this->slots[10]->id, (string) $planning->id)->call('assignActivity', $idleAtTen, $this->slots[10]->id)
+            ->assertDispatched('toast', type: 'success')->assertSet('idlePick', null)
+            ->assertDontSeeHtml('wire:click="pickIdle('.$idleAtTen.', '.$this->slots[10]->id.')"')
+            // Sigue en el encabezado de las 10, con su actividad.
+            ->assertSee(__('agenda.idle.assigned'));
+        $tenLoads = collect($page->instance()->bookings->firstWhere('slot.id', $this->slots[10]->id)['loads']);
+        $this->assertSame('Planeación de club', $tenLoads->firstWhere('activity', '!=', null)['activity']);
+        $this->assertSame(3, CoordinatorSession::count());
 
         // Ya no reciben alumnos a las 9 y el coordinador no se bloquea a las 10 por estas actividades.
         $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'error');
@@ -1454,14 +1465,15 @@ class AgendaTest extends TestCase
         // Quedan en Horas Coordinador, aparte (no en la tabla HA/HP ni en la lista de actividades del coordinador).
         $this->actingAs($this->user(Role::SCHOOL_ADMIN));
         $schedule = Livewire::test(CoordinatorSchedule::class)->set('month', '2026-07');
-        $this->assertSame(['Junta academica', 'Planeación de club'], $schedule->get('teacherActivities')->map(fn ($session) => $session->activity->name)->sort()->values()->all());
+        $this->assertSame(['Junta academica', 'Planeación de club', 'Planeación de club'], $schedule->get('teacherActivities')->map(fn ($session) => $session->activity->name)->sort()->values()->all());
         $this->assertFalse($schedule->get('activities')->contains('id', $planning->id));
-        $schedule->call('removeTeacherActivity', CoordinatorSession::where('teacher_id', $dulce->id)->value('id'))->assertDispatched('toast', type: 'success');
-        $this->assertSame(1, CoordinatorSession::count());
+        $schedule->call('removeTeacherActivity', CoordinatorSession::where('teacher_id', $dulce->id)->where('schedule_slot_id', $this->slots[9]->id)->value('id'))->assertDispatched('toast', type: 'success');
+        $this->assertSame(2, CoordinatorSession::count());
 
         // Un teacher no puede asignarlas.
         $this->actingAs($this->user(Role::TEACHER));
         Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('openIdle')->assertForbidden();
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('pickIdle', $dulce->id, $this->slots[10]->id)->assertForbidden();
     }
 
     public function test_students_of_the_coordinator_move_when_an_hour_of_the_coordinator_is_scheduled(): void
@@ -1848,7 +1860,8 @@ class AgendaTest extends TestCase
             $group = $page->instance()->bookings->first();
             $this->assertSame([['Aula 1', true, 'MELISSA', 50, false], ['Aula 2', false, 'DULCE', 5, false], ['Aula 3', false, 'ROSA', 0, true]],
                 collect($group['loads'])->map(fn (array $load) => [__('agenda.room', ['name' => $load['room']]), $load['hybrid'], $load['teacher'], $load['total'], $load['idle']])->all());
-            $page->assertSee(__('agenda.weights.idle'));
+            // Recepción y Administración le pueden asignar ahí una actividad.
+            $page->assertSee(__('agenda.idle.pick'));
             $this->assertEqualsCanonicalizing([40, 10, 5], array_values($group['weights']));
             // Todos los renglones del aula híbrida lo dicen: presencial y en línea.
             $page->assertSee('(híbrida, presencial)')->assertSee('(híbrida, en línea)');

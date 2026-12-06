@@ -248,6 +248,9 @@ return [
         'title' => 'Teachers sin alumnos · :date',
         'empty' => 'Ese día todos los teachers disponibles tienen alumnos.',
         'no_activities' => 'No hay actividades activas para teachers sin alumnos: agrégalas en Catálogos académicos → Actividades de coordinación.',
+        'pick' => 'Sin alumnos: clic para asignarle una actividad (queda en Horas Coordinador)',
+        'pick_title' => 'Actividad de :teacher · :hour',
+        'assigned' => 'Sin alumnos, con actividad asignada (queda en Horas Coordinador)',
     ],
 
     'proposals' => 'Lugares liberados',

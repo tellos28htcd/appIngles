@@ -76,6 +76,9 @@ class AgendaDay extends Component
     /** Actividad elegida por "teacher|hora". @var array<string, string> */
     public array $idleActivity = [];
 
+    /** Teacher sin alumnos elegido en el encabezado de la hora (recuadro amarillo): se le asigna ahí la actividad. @var array{teacher_id: int, slot_id: int, teacher: string, hour: string}|null */
+    public ?array $idlePick = null;
+
     public ?int $reasonId = null;
 
     /** Al cancelar: reponer la práctica con el mismo teacher en el día y la hora elegidos. */
@@ -340,6 +343,16 @@ class AgendaDay extends Component
         $this->idleOpen = true;
     }
 
+    /** Recuadro amarillo del encabezado de la hora: asignar la actividad a ese teacher a esa hora. */
+    public function pickIdle(int $teacherId, int $slotId): void
+    {
+        $this->authorize('assignTeacherActivity', CoordinatorSession::class);
+        $teacher = Teacher::query()->findOrFail($teacherId);
+        $slot = ScheduleSlot::query()->findOrFail($slotId);
+        unset($this->idleActivity[$teacherId.'|'.$slotId]);
+        $this->idlePick = ['teacher_id' => $teacher->id, 'slot_id' => $slot->id, 'teacher' => $teacher->panelName(), 'hour' => $slot->range()];
+    }
+
     /** Asigna al teacher sin alumnos una actividad del catálogo (ocupa su hora y queda en Horas Coordinador). */
     public function assignActivity(int $teacherId, int $slotId, ScheduleCoordinatorHour $scheduler): void
     {
@@ -362,6 +375,7 @@ class AgendaDay extends Component
         }
 
         unset($this->idleActivity[$teacherId.'|'.$slotId], $this->bookings, $this->proposals);
+        $this->idlePick = null;
         $this->dispatch('toast', type: 'success', message: __('coordination.teacher_activities.saved'));
     }
 
@@ -634,15 +648,25 @@ class AgendaDay extends Component
 
         // Teachers disponibles a esa hora que aún no tienen alumnos (salen en amarillo).
         $roomCells = $agenda->dayRoomCells($school, CarbonImmutable::parse($this->date));
-        $loads = $roomCells->keys()->merge($loads->keys())->unique()->mapWithKeys(function (int $slotId) use ($loads, $roomCells, $placed): array {
+        // Teachers sin alumnos a los que ya se les asignó una actividad (Planeación de club, Junta academica…): siguen en el encabezado con su actividad.
+        $assigned = CoordinatorSession::query()->whereDate('date', $this->date)->whereNotNull('teacher_id')
+            ->whereHas('activity', fn ($query) => $query->where('is_teacher_activity', true))->with(['activity', 'teacher'])->get()
+            ->groupBy('schedule_slot_id');
+        $rooms = TeacherAvailability::query()->whereDate('date', $this->date)->whereNotNull('coordinator_session_id')->with('classroom')->get()
+            ->keyBy('coordinator_session_id');
+        $loads = $roomCells->keys()->merge($loads->keys())->merge($assigned->keys())->unique()->mapWithKeys(function (int $slotId) use ($loads, $roomCells, $placed, $assigned, $rooms): array {
             $here = $placed->where('schedule_slot_id', $slotId);
             $idle = ($roomCells[$slotId] ?? collect())->reject(fn (TeacherAvailability $cell) => $cell->classroom?->is_virtual
                 ? $here->contains(fn (Booking $booking) => $booking->teacher_availability_id === null && $booking->classroom_id === $cell->classroom_id)
                 : $here->contains('teacher_availability_id', $cell->id))
                 ->map(fn (TeacherAvailability $cell) => ['room' => (string) $cell->classroom?->name, 'virtual' => (bool) $cell->classroom?->is_virtual, 'hybrid' => false,
-                    'teacher' => $cell->teacher?->panelName() ?? '—', 'total' => 0, 'idle' => true]);
+                    'teacher' => $cell->teacher?->panelName() ?? '—', 'total' => 0, 'idle' => true, 'teacher_id' => $cell->teacher_id, 'slot_id' => $slotId]);
 
-            return [$slotId => collect($loads->get($slotId, []))->concat($idle)
+            $busy = collect($assigned->get($slotId, []))->map(fn (CoordinatorSession $session) => ['room' => (string) $rooms->get($session->id)?->classroom?->name,
+                'virtual' => (bool) $rooms->get($session->id)?->classroom?->is_virtual, 'hybrid' => false, 'teacher' => $session->teacher?->panelName() ?? '—',
+                'total' => 0, 'idle' => false, 'activity' => $session->activity?->name]);
+
+            return [$slotId => collect($loads->get($slotId, []))->concat($idle)->concat($busy)
                 ->sortBy(fn (array $room) => ($room['virtual'] ? '1' : '0').sprintf('%05d', (int) $room['room']).$room['room'])->values()->all()];
         });
 
@@ -752,7 +776,7 @@ class AgendaDay extends Component
             'makeupData' => $this->makeupData($agenda),
             'canAssignTeacherActivity' => auth()->user()->can('assignTeacherActivity', CoordinatorSession::class),
             'idleTeachers' => $this->idleTeachers($agenda),
-            'teacherActivityOptions' => $this->idleOpen ? $this->teacherActivities()->all() : [],
+            'teacherActivityOptions' => $this->idleOpen || $this->idlePick ? $this->teacherActivities()->all() : [],
             'otherBookings' => $this->cancellingId && ($cancelling = Booking::query()->find($this->cancellingId)) ? $this->otherBookingsOfTheDay($cancelling) : collect(),
             'daySlots' => $planner->slots($school)->mapWithKeys(fn (ScheduleSlot $slot) => [$slot->id => $slot->range()])->all(),
             'canManage' => auth()->user()->can('manage', Booking::class),
