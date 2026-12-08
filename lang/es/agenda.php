@@ -251,6 +251,10 @@ return [
         'pick' => 'Sin alumnos: clic para asignarle una actividad (queda en Horas Coordinador)',
         'pick_title' => 'Actividad de :teacher · :hour',
         'assigned' => 'Sin alumnos, con actividad asignada (queda en Horas Coordinador)',
+        'change' => 'Clic para cambiar o quitar la actividad',
+        'remove' => 'Quitar actividad',
+        'confirm_remove' => '¿Quitar la actividad? El teacher vuelve a quedar libre para alumnos a esa hora.',
+        'save_change' => 'Guardar cambio',
     ],
 
     'proposals' => 'Lugares liberados',
@@ -305,6 +309,7 @@ return [
         'student_pending' => 'Tienes pendiente tu presentación :practice. Agéndala con Recepción.',
     ],
     'validation' => [
+        'graded_cannot_cancel' => 'Ya está calificada: no se puede cancelar.',
         'presentation_turn' => 'Le toca su presentación :practice: agéndala como Presentación o déjala pendiente.',
         'presentation_blocked' => 'Tiene pendiente la presentación :practice: debe presentarla antes de seguir con el libro nuevo.',
         'no_presentation' => 'No le toca presentación: solo se agenda cuando llega a su A7 de las lecciones 15 y 17 o tiene una pendiente.',

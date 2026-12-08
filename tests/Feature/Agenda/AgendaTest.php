@@ -301,6 +301,9 @@ class AgendaTest extends TestCase
 
         // Cuenta (como hasta ahora): con la entrega de material ya usó su hora del día.
         $this->receptionBooks($ana, 9, 'material')->assertDispatched('toast', type: 'success');
+        // En el encabezado de las 9, el recuadro del teacher dice que está en entrega de material.
+        $loads = collect(Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->instance()->bookings->firstWhere('slot.id', $this->slots[9]->id)['loads']);
+        $this->assertSame([[__('agenda.kinds.material')]], $loads->where('idle', false)->pluck('special')->values()->all());
         $this->receptionBooks($ana, 10)->assertDispatched('toast', type: 'error', message: __('agenda.validation.daily_limit_special', ['hours' => 1]));
 
         // No cuenta: además de la entrega reserva su práctica.
@@ -681,6 +684,17 @@ class AgendaTest extends TestCase
             'grade_id' => $grade->id, 'teacher_id' => $booking->teacher_id, 'user_id' => auth()->id(), 'session_date' => $booking->date]);
         Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertSee(__('agenda.grades_tip.graded'))->assertSeeText($entry->practiceLabel().' · F')
             ->assertSeeHtml('bg-success-600')->assertSeeText(__('agenda.actions.graded'));
+
+        // Ya calificada no se puede cancelar: no aparece "Cancelar" y la acción se rechaza.
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertDontSeeHtml('confirmCancel('.$booking->id.')')
+            ->call('confirmCancel', $booking->id)->assertDispatched('toast', type: 'error', message: __('agenda.validation.graded_cannot_cancel'))
+            ->assertSet('cancellingId', null);
+        try {
+            app(AgendaService::class)->cancel($booking->refresh(), $this->reasons['notice'], null);
+            $this->fail('Se canceló una reservación calificada.');
+        } catch (ValidationException) {
+            $this->assertSame(BookingStatus::Attended, $booking->refresh()->status);
+        }
 
         // Con asistencia ya no se puede cambiar (no aparece "Cambiar" y la acción se rechaza).
         Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertDontSeeHtml('editBooking('.$booking->id.')')
@@ -1453,9 +1467,23 @@ class AgendaTest extends TestCase
             ->assertDispatched('toast', type: 'success')->assertSet('idlePick', null)
             ->assertDontSeeHtml('wire:click="pickIdle('.$idleAtTen.', '.$this->slots[10]->id.')"')
             // Sigue en el encabezado de las 10, con su actividad.
-            ->assertSee(__('agenda.idle.assigned'));
+            ->assertSee(__('agenda.idle.change'));
         $tenLoads = collect($page->instance()->bookings->firstWhere('slot.id', $this->slots[10]->id)['loads']);
         $this->assertSame('Planeación de club', $tenLoads->firstWhere('activity', '!=', null)['activity']);
+        $this->assertSame(3, CoordinatorSession::count());
+
+        // Su recuadro gris se toca para cambiar la actividad (sigue siendo la misma, ahora Junta academica) o quitarla.
+        $tenSession = CoordinatorSession::where('teacher_id', $idleAtTen)->where('schedule_slot_id', $this->slots[10]->id)->sole();
+        $page->assertSeeHtml('wire:click="pickAssigned('.$tenSession->id.')"')
+            ->call('pickAssigned', $tenSession->id)->assertSet('idlePick.session_id', $tenSession->id)
+            ->assertSet('idleActivity.'.$idleAtTen.'|'.$this->slots[10]->id, (string) $planning->id)
+            ->set('idleActivity.'.$idleAtTen.'|'.$this->slots[10]->id, (string) $meeting->id)->call('assignActivity', $idleAtTen, $this->slots[10]->id)
+            ->assertDispatched('toast', type: 'success');
+        $this->assertSame([3, $meeting->id], [CoordinatorSession::count(), $tenSession->refresh()->coordinator_activity_id]);
+        $page->call('pickAssigned', $tenSession->id)->call('removeActivity', $tenSession->id)->assertDispatched('toast', type: 'success')->assertSet('idlePick', null);
+        $this->assertSame(2, CoordinatorSession::count());
+        $page->set('idleActivity.'.$idleAtTen.'|'.$this->slots[10]->id, (string) $planning->id)->call('assignActivity', $idleAtTen, $this->slots[10]->id)
+            ->assertDispatched('toast', type: 'success');
         $this->assertSame(3, CoordinatorSession::count());
 
         // Ya no reciben alumnos a las 9 y el coordinador no se bloquea a las 10 por estas actividades.
@@ -1474,6 +1502,7 @@ class AgendaTest extends TestCase
         $this->actingAs($this->user(Role::TEACHER));
         Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('openIdle')->assertForbidden();
         Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('pickIdle', $dulce->id, $this->slots[10]->id)->assertForbidden();
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('removeActivity', CoordinatorSession::value('id'))->assertForbidden();
     }
 
     public function test_students_of_the_coordinator_move_when_an_hour_of_the_coordinator_is_scheduled(): void

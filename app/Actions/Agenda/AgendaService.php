@@ -1537,6 +1537,11 @@ final class AgendaService
     {
         abort_if($booking->status === BookingStatus::Cancelled, 422);
 
+        // Ya calificada (Agenda o Calificaciones): queda en el Kardex y no se cancela.
+        if (KardexEntry::withoutGlobalScope('school')->where('booking_id', $booking->id)->exists()) {
+            throw ValidationException::withMessages(['booking' => __('agenda.validation.graded_cannot_cancel')]);
+        }
+
         $booking->update(['status' => BookingStatus::Cancelled, 'cancellation_reason_id' => $reason?->id, 'cancelled_at' => now(),
             'offer_opens_at' => null, 'offer_expires_at' => null, 'offer_notified_at' => null, 'offer_token' => null]);
         $this->log($booking, 'cancelled', $reason?->name, $user);

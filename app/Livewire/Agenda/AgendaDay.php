@@ -76,7 +76,7 @@ class AgendaDay extends Component
     /** Actividad elegida por "teacher|hora". @var array<string, string> */
     public array $idleActivity = [];
 
-    /** Teacher sin alumnos elegido en el encabezado de la hora (recuadro amarillo): se le asigna ahí la actividad. @var array{teacher_id: int, slot_id: int, teacher: string, hour: string}|null */
+    /** Teacher sin alumnos elegido en el encabezado de la hora: se le asigna ahí la actividad (o se cambia/quita la que ya tiene, session_id). @var array{teacher_id: int, slot_id: int, teacher: string, hour: string, session_id?: int}|null */
     public ?array $idlePick = null;
 
     public ?int $reasonId = null;
@@ -275,6 +275,13 @@ class AgendaDay extends Component
     {
         $this->authorize('manage', Booking::class);
         $booking = $this->findBooking($bookingId);
+
+        if ($booking->kardexEntries()->exists()) {
+            $this->dispatch('toast', type: 'error', message: __('agenda.validation.graded_cannot_cancel'));
+
+            return;
+        }
+
         $this->cancellingId = $booking->id;
         $this->alsoCancelIds = [];
         $this->makeup = false;
@@ -353,7 +360,36 @@ class AgendaDay extends Component
         $this->idlePick = ['teacher_id' => $teacher->id, 'slot_id' => $slot->id, 'teacher' => $teacher->panelName(), 'hour' => $slot->range()];
     }
 
-    /** Asigna al teacher sin alumnos una actividad del catálogo (ocupa su hora y queda en Horas Coordinador). */
+    /** Recuadro gris del encabezado de la hora: cambiar o quitar la actividad que ya tiene el teacher. */
+    public function pickAssigned(int $sessionId): void
+    {
+        $this->authorize('assignTeacherActivity', CoordinatorSession::class);
+        $session = $this->teacherActivitySession($sessionId);
+        $this->idleActivity[$session->teacher_id.'|'.$session->schedule_slot_id] = (string) $session->coordinator_activity_id;
+        $this->idlePick = ['teacher_id' => $session->teacher_id, 'slot_id' => $session->schedule_slot_id, 'teacher' => (string) $session->teacher?->panelName(),
+            'hour' => (string) $session->slot?->range(), 'session_id' => $session->id];
+    }
+
+    /** Quita la actividad del teacher (su hora vuelve a quedar libre para alumnos). */
+    public function removeActivity(int $sessionId, ScheduleCoordinatorHour $scheduler): void
+    {
+        $this->authorize('assignTeacherActivity', CoordinatorSession::class);
+        $scheduler->delete($this->teacherActivitySession($sessionId));
+        $this->idlePick = null;
+        unset($this->bookings, $this->proposals);
+        $this->dispatch('toast', type: 'success', message: __('coordination.messages.deleted'));
+    }
+
+    /** Actividad de un teacher sin alumnos (Horas Coordinador) de esta escuela. */
+    private function teacherActivitySession(int $sessionId): CoordinatorSession
+    {
+        $session = CoordinatorSession::query()->with(['activity', 'teacher', 'slot'])->findOrFail($sessionId);
+        abort_unless($session->teacher_id !== null && (bool) $session->activity?->is_teacher_activity, 404);
+
+        return $session;
+    }
+
+    /** Asigna al teacher sin alumnos una actividad del catálogo (ocupa su hora y queda en Horas Coordinador); si ya tiene una a esa hora, la cambia. */
     public function assignActivity(int $teacherId, int $slotId, ScheduleCoordinatorHour $scheduler): void
     {
         $this->authorize('assignTeacherActivity', CoordinatorSession::class);
@@ -365,9 +401,12 @@ class AgendaDay extends Component
             return;
         }
 
+        $current = CoordinatorSession::query()->whereDate('date', $this->date)->where('teacher_id', $teacherId)->where('schedule_slot_id', $slotId)
+            ->whereHas('activity', fn ($query) => $query->where('is_teacher_activity', true))->first();
+
         try {
             $scheduler->save($this->school(), ['coordinator_activity_id' => $activityId, 'teacher_id' => $teacherId, 'date' => $this->date,
-                'schedule_slot_id' => $slotId], null, auth()->id());
+                'schedule_slot_id' => $slotId], $current, auth()->id());
         } catch (ValidationException $exception) {
             $this->dispatch('toast', type: 'error', message: collect($exception->errors())->flatten()->first());
 
@@ -644,6 +683,9 @@ class AgendaDay extends Component
                 'teacher' => $room->first()->teacher?->panelName() ?? '—',
                 'total' => (int) $room->sum(fn (Booking $booking) => $weights[$booking->id] ?? 0),
                 'idle' => false,
+                // Entrega de material, mentoría especial o presentación 1 a 1: el teacher está haciendo esa actividad.
+                'special' => $room->reject(fn (Booking $booking) => $booking->kind === BookingKind::Session)->map(fn (Booking $booking) => $booking->kind->label())
+                    ->unique()->values()->all(),
             ])->values());
 
         // Teachers disponibles a esa hora que aún no tienen alumnos (salen en amarillo).
@@ -664,7 +706,7 @@ class AgendaDay extends Component
 
             $busy = collect($assigned->get($slotId, []))->map(fn (CoordinatorSession $session) => ['room' => (string) $rooms->get($session->id)?->classroom?->name,
                 'virtual' => (bool) $rooms->get($session->id)?->classroom?->is_virtual, 'hybrid' => false, 'teacher' => $session->teacher?->panelName() ?? '—',
-                'total' => 0, 'idle' => false, 'activity' => $session->activity?->name]);
+                'total' => 0, 'idle' => false, 'activity' => $session->activity?->name, 'session_id' => $session->id]);
 
             return [$slotId => collect($loads->get($slotId, []))->concat($idle)->concat($busy)
                 ->sortBy(fn (array $room) => ($room['virtual'] ? '1' : '0').sprintf('%05d', (int) $room['room']).$room['room'])->values()->all()];

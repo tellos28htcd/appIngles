@@ -148,9 +148,14 @@
                                                     {{-- En amarillo, el teacher disponible a esa hora que aún no tiene alumnos. --}}
                                                     @if (! empty($load['activity']))
                                                         {{-- Teacher sin alumnos con su actividad asignada (queda en Horas Coordinador). --}}
-                                                        <span class="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-sm font-semibold text-ink-700" title="{{ __('agenda.idle.assigned') }}">
+                                                        @php($changeable = $canAssignTeacherActivity && ! empty($load['session_id']))
+                                                        <{{ $changeable ? 'button' : 'span' }} @if ($changeable) type="button" wire:click="pickAssigned({{ $load['session_id'] }})" @endif
+                                                            @class(['inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-sm font-semibold text-ink-700',
+                                                                'cursor-pointer hover:bg-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500' => $changeable])
+                                                            title="{{ __($changeable ? 'agenda.idle.change' : 'agenda.idle.assigned') }}">
                                                             @if ($load['room'] !== ''){{ __('agenda.room', ['name' => $load['room']]) }} · @endif{{ $load['teacher'] }} · <span class="font-bold text-primary-700">{{ $load['activity'] }}</span>
-                                                        </span>
+                                                            @if ($changeable)<x-ui.icon name="pencil" class="size-3.5" />@endif
+                                                        </{{ $changeable ? 'button' : 'span' }}>
                                                         @continue
                                                     @endif
                                                     @php($pickable = $load['idle'] && $canAssignTeacherActivity && ! empty($load['teacher_id']))
@@ -160,7 +165,8 @@
                                                         'cursor-pointer hover:bg-warning-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning-500' => $pickable])
                                                           @if ($load['idle']) title="{{ __($pickable ? 'agenda.idle.pick' : 'agenda.weights.idle') }}" @endif>
                                                         {{ $load['virtual'] ? __('agenda.virtual_classroom', ['name' => $load['room']]) : __('agenda.room', ['name' => $load['room']]) }}@if ($load['hybrid']) <span class="text-xs font-normal text-info-700">({{ __('agenda.weights.hybrid') }})</span>@endif
-                                                        · {{ $load['teacher'] }} · <span @class(['font-bold tabular-nums', 'text-primary-700' => ! $load['idle']]) title="{{ __('agenda.weights.load') }}">{{ $load['total'] }}</span>
+                                                        · {{ $load['teacher'] }}@if (! empty($load['special'])) · <span class="font-bold text-accent-800">{{ implode(', ', $load['special']) }}</span>@endif
+                                                        · <span @class(['font-bold tabular-nums', 'text-primary-700' => ! $load['idle']]) title="{{ __('agenda.weights.load') }}">{{ $load['total'] }}</span>
                                                         @if ($pickable)<x-ui.icon name="plus" class="size-3.5" />@endif
                                                     </{{ $pickable ? 'button' : 'span' }}>
                                                 @endforeach
@@ -266,7 +272,8 @@
                                         @endif
                                         @if ($canManage)
                                             <td class="px-4 py-1 text-right">
-                                                @if ($active)
+                                                {{-- Ya calificada (en la Agenda o en Calificaciones): no se cancela. --}}
+                                                @if ($active && $booking->kardexEntries->isEmpty())
                                                     <x-ui.button size="sm" variant="ghost" class="h-7 text-[15px] text-danger-700 hover:bg-danger-50" wire:click="confirmCancel({{ $booking->id }})">{{ __('agenda.actions.cancel') }}</x-ui.button>
                                                 @endif
                                             </td>
@@ -496,9 +503,12 @@
                              :placeholder="__('students.select')" wire:model="idleActivity.{{ $pickKey }}" />
             @endif
             <x-slot:footer>
+                @if (! empty($idlePick['session_id']))
+                    <x-ui.button variant="ghost" class="text-danger-700 hover:bg-danger-50 md:mr-auto" wire:click="removeActivity({{ $idlePick['session_id'] }})" wire:confirm="{{ __('agenda.idle.confirm_remove') }}">{{ __('agenda.idle.remove') }}</x-ui.button>
+                @endif
                 <x-ui.button variant="muted" x-on:click="open = null">{{ __('agenda.actions.close') }}</x-ui.button>
                 @if ($teacherActivityOptions !== [])
-                    <x-ui.button wire:click="assignActivity({{ $idlePick['teacher_id'] }}, {{ $idlePick['slot_id'] }})">{{ __('coordination.teacher_activities.assign') }}</x-ui.button>
+                    <x-ui.button wire:click="assignActivity({{ $idlePick['teacher_id'] }}, {{ $idlePick['slot_id'] }})">{{ __(! empty($idlePick['session_id']) ? 'agenda.idle.save_change' : 'coordination.teacher_activities.assign') }}</x-ui.button>
                 @endif
             </x-slot:footer>
         </x-ui.modal>
