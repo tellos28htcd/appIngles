@@ -269,23 +269,6 @@ final class AgendaService
             ->selectRaw('teacher_availability_id, count(*) as total')->groupBy('teacher_availability_id')->pluck('total', 'teacher_availability_id');
     }
 
-    /**
-     * Aulas físicas con lugar a esa hora; sin las de los teachers con los que el alumno no quiere practicar.
-     *
-     * @param  list<int>  $excludedTeacherIds
-     * @return Collection<int, TeacherAvailability>
-     */
-    public function freeSessionCells(School $school, CarbonInterface $date, ScheduleSlot $slot, array $excludedTeacherIds = []): Collection
-    {
-        $state = $this->hourState($school, $date, $slot);
-        $probe = ['room' => null, 'weight' => 0, 'online' => false, 'movable' => true, 'excluded' => $excludedTeacherIds];
-        $cells = $this->sessionCells($school, $date, $slot)->keyBy('id');
-
-        return collect($state['rooms'])->filter(fn (array $room, string $key) => $room['group'] === 'physical'
-            && RoomBalancer::seatsFor($room, RoomBalancer::itemsIn($state['items'], $key), $probe) > 0)
-            ->map(fn (array $room) => $cells[$room['cell_id']])->values();
-    }
-
     /** Teachers con los que el alumno no quiere hacer prácticas (su expediente). @return list<int> */
     public function excludedTeacherIds(?int $studentId): array
     {
@@ -426,31 +409,28 @@ final class AgendaService
     }
 
     /**
-     * Acomoda una práctica en el aula de menor carga que la acepta: primero las físicas (en línea = híbrida);
-     * en línea, si están llenas, un aula virtual. Sin lugar, a la lista de espera si se permite.
+     * Acomoda una práctica en el aula de menor carga que la acepta: el presencial en un aula física; el de línea en
+     * una física (híbrida) o en una virtual. Sin lugar, a la lista de espera si se permite.
      */
     private function placeSession(School $school, Booking $booking, CarbonInterface $date, ScheduleSlot $slot, bool $allowWaitlist = true, ?int $onlyTeacherId = null): bool
     {
-        // Sin lugar, una nueva o de la lista de espera: se reacomoda la hora (juntar a los de línea en una sola
-        // híbrida libera cupo presencial) y se intenta otra vez.
+        // Sin lugar, una nueva o de la lista de espera: se reacomoda la hora para abrirle lugar (p. ej. un alumno en
+        // línea pasa de un aula híbrida a una virtual y el aula vuelve a su cupo presencial) y se intenta otra vez.
         $retry = ! $booking->exists || $booking->is_waitlist;
 
         do {
             $state = $this->hourState($school, $date, $slot, $booking->id);
             $item = $this->itemFor($school, $booking, $this->excludedTeacherIds($booking->student_id));
+            $rooms = $this->targetRooms($state['rooms'], $booking->modality, $onlyTeacherId);
+            $key = RoomBalancer::bestRoom($rooms, $state['items'], $item);
 
-            foreach ($booking->modality === ClubModality::Online ? ['physical', 'virtual'] : ['physical'] as $group) {
-                $rooms = array_filter($state['rooms'], fn (array $room) => $room['group'] === $group && ($onlyTeacherId === null || $room['teacher_id'] === $onlyTeacherId));
-                $key = RoomBalancer::bestRoom($rooms, $state['items'], $item);
+            if ($key !== null) {
+                $this->assignRoom($school, $booking, $state['rooms'][$key], $date, $slot, $item['excluded']);
 
-                if ($key !== null) {
-                    $this->assignRoom($school, $booking, $state['rooms'][$key], $date, $slot, $item['excluded']);
-
-                    return true;
-                }
+                return true;
             }
 
-            $again = $retry && $this->rebalance($school, $date, $slot, auth()->user()) > 0;
+            $again = $retry && $this->makeRoom($school, $date, $slot, $state, $item, array_keys($rooms), auth()->user());
             $retry = false;
         } while ($again);
 
@@ -507,8 +487,64 @@ final class AgendaService
         }
 
         $state = $this->hourState($school, $date, $slot);
-        $changes = RoomBalancer::rebalance($state['rooms'], $state['items']);
 
+        return $this->moveBookings($school, $date, $slot, $state, RoomBalancer::rebalance($state['rooms'], $state['items']), $user, $quiet);
+    }
+
+    /**
+     * Aulas donde puede quedar una práctica: el presencial en las físicas; el de línea en las físicas (híbrida) y
+     * en las virtuales. Con $onlyTeacherId, solo las de ese teacher.
+     *
+     * @param  array<string, array<string, mixed>>  $rooms
+     * @return array<string, array<string, mixed>>
+     */
+    private function targetRooms(array $rooms, ClubModality $modality, ?int $onlyTeacherId = null): array
+    {
+        return array_filter($rooms, fn (array $room) => ($modality === ClubModality::Online || $room['group'] === 'physical')
+            && ($onlyTeacherId === null || $room['teacher_id'] === $onlyTeacherId));
+    }
+
+    /**
+     * Sin lugar para un alumno a esa hora: mueve a otro alumno (o intercambia dos) para abrirle lugar en $targets, si se
+     * puede y todavía se balancea esa hora. Queda en el historial del alumno movido, como el balanceo.
+     *
+     * @param  array{rooms: array<string, array<string, mixed>>, items: array<int, array<string, mixed>>, bookings: Collection<int, Booking>}  $state
+     * @param  array<string, mixed>  $item
+     * @param  list<string>  $targets
+     */
+    private function makeRoom(School $school, CarbonInterface $date, ScheduleSlot $slot, array $state, array $item, array $targets, ?User $user): bool
+    {
+        if (! $this->beforeRebalanceCutoff($school, $date, $slot)) {
+            return false;
+        }
+
+        $changes = RoomBalancer::makeRoom($state['rooms'], $state['items'], $item, $targets);
+
+        return $changes !== null && $this->moveBookings($school, $date, $slot, $state, $changes, $user) > 0;
+    }
+
+    /**
+     * ¿Se le puede abrir lugar a esa hora a una práctica así (moviendo a otro alumno)? Para mostrar el lugar al agendar.
+     *
+     * @param  array{rooms: array<string, array<string, mixed>>, items: array<int, array<string, mixed>>}  $state
+     * @param  array<string, mixed>  $item
+     */
+    private function canMakeRoom(School $school, CarbonInterface $date, ScheduleSlot $slot, array $state, array $item, ClubModality $modality): bool
+    {
+        return $this->beforeRebalanceCutoff($school, $date, $slot)
+            && RoomBalancer::makeRoom($state['rooms'], $state['items'], $item, array_keys($this->targetRooms($state['rooms'], $modality))) !== null;
+    }
+
+    /**
+     * Pasa a los alumnos a sus aulas nuevas (misma fecha y hora): historial y aviso en su cuenta, salvo a los de $quiet.
+     *
+     * @param  array{rooms: array<string, array<string, mixed>>, items: array<int, array<string, mixed>>, bookings: Collection<int, Booking>}  $state
+     * @param  array<int|string, string>  $changes
+     * @param  list<int>  $quiet
+     * @return int alumnos movidos
+     */
+    private function moveBookings(School $school, CarbonInterface $date, ScheduleSlot $slot, array $state, array $changes, ?User $user, array $quiet = []): int
+    {
         foreach ($changes as $bookingId => $key) {
             $booking = $state['bookings'][$bookingId];
             $this->assignRoom($school, $booking, $state['rooms'][$key], $date, $slot, $state['items'][$bookingId]['excluded']);
@@ -945,10 +981,12 @@ final class AgendaService
             'activity_number' => $step['activity_number'] ?? null, 'kind' => $kind, 'modality' => ClubModality::InPerson, 'status' => BookingStatus::Booked]);
         $inPerson = $this->itemFor($school, $probe, $excluded);
         $online = [...$inPerson, 'online' => true];
-        $seats = fn (array $item, array $groups) => collect($state['rooms'])->filter(fn (array $room) => in_array($room['group'], $groups, true))
-            ->sum(fn (array $room, string $key) => RoomBalancer::seatsFor($room, RoomBalancer::itemsIn($state['items'], $key), $item));
+        // Sin lugar libre, cuenta 1 si se le puede abrir moviendo a otro alumno (p. ej. uno en línea a un aula virtual).
+        $seats = fn (array $item, ClubModality $modality) => (int) collect($this->targetRooms($state['rooms'], $modality))
+            ->sum(fn (array $room, string $key) => RoomBalancer::seatsFor($room, RoomBalancer::itemsIn($state['items'], $key), $item))
+            ?: (int) $this->canMakeRoom($school, $date, $slot, $state, $item, $modality);
 
-        return [$seats($inPerson, ['physical']), $seats($online, ['physical', 'virtual'])];
+        return [$seats($inPerson, ClubModality::InPerson), $seats($online, ClubModality::Online)];
     }
 
     /**
@@ -1618,8 +1656,18 @@ final class AgendaService
     {
         return Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
             ->active()->where('is_waitlist', true)->whereNull('club_session_id')->with(['student', 'slot'])->orderBy('created_at')->get()
-            ->filter(fn (Booking $booking) => $booking->slot && $this->freeSessionCells($school, $date, $booking->slot)->isNotEmpty())
+            ->filter(fn (Booking $booking) => $booking->slot && $this->waitlistCanBePlaced($school, $date, $booking))
             ->unique('schedule_slot_id')->values();
+    }
+
+    /** ¿El de la lista de espera ya cabe en un aula (libre o abriéndole lugar con un movimiento)? */
+    private function waitlistCanBePlaced(School $school, CarbonInterface $date, Booking $booking): bool
+    {
+        $state = $this->hourState($school, $date, $booking->slot, $booking->id);
+        $item = $this->itemFor($school, $booking, $this->excludedTeacherIds($booking->student_id));
+
+        return RoomBalancer::bestRoom($this->targetRooms($state['rooms'], $booking->modality), $state['items'], $item) !== null
+            || $this->canMakeRoom($school, $date, $booking->slot, $state, $item, $booking->modality);
     }
 
     /** Pasa a un alumno de la lista de espera a un aula con lugar. */

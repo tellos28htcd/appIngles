@@ -204,10 +204,8 @@ class KardexGradesTest extends TestCase
         $page = Livewire::test(GradesDay::class)->call('open', $booking->id)->assertSee(__('kardex.not_attended'))->assertDontSee(__('kardex.actions.save'))
             ->set('grades', [(string) $this->grades['F']->id, '', ''])->call('save')->assertHasErrors('grades');
         $this->assertSame([], $this->kardex($student));
-
-        // "Sin calificación" sí se puede (por ejemplo, si no vino).
-        $page->set('ungraded', true)->set('ungradedReasonId', $this->reasons['Pendiente de revisar']->id)->set('ungradedComment', 'No vino')
-            ->call('saveUngraded')->assertHasNoErrors();
+        // Ya no están los botones "Calificar" / "Sin calificación".
+        $page->assertDontSee('Guardar sin calificación')->assertDontSeeHtml("'ungraded'");
 
         // Con la asistencia registrada ya se califica.
         $other = $this->booking(Student::factory()->create(['school_id' => $this->school->id]), $this->melissa, 1);
@@ -315,18 +313,25 @@ class KardexGradesTest extends TestCase
         Livewire::test(GradesDay::class)->assertSee($student->fullName())->assertDontSee($other->fullName());
     }
 
-    public function test_a_booking_can_stay_ungraded_with_a_reason_and_the_kardex_does_not_advance(): void
+    public function test_the_grade_is_optional_with_an_observation_and_the_practice_stays_pending(): void
     {
         $student = Student::factory()->create(['school_id' => $this->school->id]);
         $booking = $this->booking($student, $this->melissa, 1);
         $this->actingAs($this->teacherUser($this->melissa));
 
-        Livewire::test(GradesDay::class)->call('open', $booking->id)->set('ungraded', true)->call('saveUngraded')->assertHasErrors('ungradedReasonId')
-            ->set('ungradedReasonId', $this->reasons['Pendiente de revisar']->id)->set('ungradedComment', 'No terminó el libro')->call('saveUngraded')->assertHasNoErrors()
-            ->assertSee(__('kardex.ungraded_short', ['reason' => 'Pendiente de revisar']))->assertSee('No terminó el libro');
+        // Sin calificación ni observación no hay nada que guardar.
+        $page = Livewire::test(GradesDay::class)->call('open', $booking->id)->call('save')->assertHasErrors('grades')
+            ->assertSee(__('kardex.validation.none'));
 
-        $this->assertSame([$this->reasons['Pendiente de revisar']->id, 'No terminó el libro'], [$booking->fresh()->ungraded_reason_id, $booking->fresh()->ungraded_comment]);
+        // Sin calificar y con la observación "Repetir": se guarda la observación y la calificación sigue pendiente.
+        $page->set('observations', [(string) $this->reasons['Repetir']->id, '', ''])->call('save')->assertHasNoErrors()
+            ->assertDispatched('toast', type: 'success', message: __('kardex.messages.observed'))
+            ->assertSee(__('kardex.ungraded_short', ['reason' => 'Repetir']));
+
+        $this->assertSame($this->reasons['Repetir']->id, $booking->fresh()->ungraded_reason_id);
         $this->assertSame([], $this->kardex($student));
+        // Al abrirla otra vez sale su observación y se puede calificar después.
+        Livewire::test(GradesDay::class)->call('open', $booking->id)->assertSet('observations.0', (string) $this->reasons['Repetir']->id);
         // La práctica sigue pendiente: se le vuelve a asignar.
         $this->assertSame('L1-L1-A1-BA', app(AgendaService::class)->nextActivity($student->fresh())['label']);
     }

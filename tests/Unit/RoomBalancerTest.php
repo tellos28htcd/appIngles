@@ -62,55 +62,88 @@ class RoomBalancerTest extends TestCase
         $this->assertSame('a', RoomBalancer::bestRoom(['a' => $room], [], $this->item('', 5, excluded: [3])));
     }
 
-    public function test_only_movable_students_move_and_only_within_their_group(): void
+    public function test_only_movable_students_move_and_in_person_ones_never_go_to_a_virtual_room(): void
     {
         $rooms = ['a' => $this->room(1), 'b' => $this->room(2), 'v' => $this->room(3, 5, 'virtual')];
         $items = [
             1 => $this->item('a', 40, movable: false),
-            2 => $this->item('a', 40, excluded: [2]),
+            2 => $this->item('a', 40, excluded: [2, 3]),
             3 => $this->item('a', 40),
-            4 => $this->item('v', 40, online: true),
-            5 => $this->item('v', 40, online: true),
         ];
 
-        // Solo el 3 puede pasar a "b" (el 1 ya asistió, el 2 excluyó a ese teacher); la virtual no se mezcla.
+        // Solo el 3 puede salir (el 1 ya asistió, el 2 excluyó a esos teachers) y, presencial, solo a "b".
         $this->assertSame([3 => 'b'], RoomBalancer::rebalance($rooms, $items));
     }
 
-    public function test_online_students_join_the_room_that_is_already_hybrid(): void
+    public function test_online_students_go_to_the_room_with_the_lowest_load_physical_or_virtual(): void
     {
-        $rooms = ['a' => $this->room(1), 'b' => $this->room(2)];
+        $rooms = ['a' => $this->room(1), 'b' => $this->room(2), 'v' => $this->room(3, 5, 'virtual')];
+        $items = [1 => $this->item('a', 7), 2 => $this->item('b', 10), 3 => $this->item('v', 4, online: true)];
 
-        // Sin híbrida, el de línea abre la que tiene menos alumnos (puede llevar a 2 en línea).
-        $items = [1 => $this->item('a', 7), 2 => $this->item('a', 10)];
-        $this->assertSame('b', RoomBalancer::bestRoom($rooms, $items, $this->item('', 7, online: true)));
+        $this->assertSame('v', RoomBalancer::bestRoom($rooms, $items, $this->item('', 7, online: true)));
 
-        // Con "b" ya híbrida, el segundo de línea va a "b" aunque "a" tenga menos carga; "a" queda con cupo de 5.
-        $items[3] = $this->item('b', 10, online: true);
-        $items[4] = $this->item('b', 10);
-        $this->assertSame('b', RoomBalancer::bestRoom($rooms, $items, $this->item('', 7, online: true)));
+        $items[4] = $this->item('v', 9, online: true);
+        $this->assertSame('a', RoomBalancer::bestRoom($rooms, $items, $this->item('', 7, online: true)));
     }
 
-    public function test_rebalance_gathers_online_students_in_one_hybrid_room(): void
+    public function test_rebalance_moves_online_students_from_hybrid_rooms_to_the_virtual_teacher(): void
     {
-        // Como se agendó: cada aula con 1 en línea y 2 presenciales (las dos híbridas, cupo 3 y 3).
-        $rooms = ['a' => $this->room(1), 'b' => $this->room(2)];
+        // Ejemplo de las 19:00: dos híbridas pesadas (2 en línea + 1 presencial) y el aula virtual con 1 alumno.
+        $rooms = ['a3' => $this->room(1), 'a4' => $this->room(2), 'v8' => $this->room(3, 5, 'virtual')];
         $items = [
-            1 => $this->item('a', 7, online: true), 2 => $this->item('a', 10), 3 => $this->item('a', 10),
-            4 => $this->item('b', 10, online: true), 5 => $this->item('b', 10), 6 => $this->item('b', 4),
+            1 => $this->item('a3', 9, online: true), 2 => $this->item('a3', 18, online: true), 3 => $this->item('a3', 18),
+            4 => $this->item('a4', 15, online: true), 5 => $this->item('a4', 10, online: true), 6 => $this->item('a4', 18),
+            7 => $this->item('v8', 11, online: true),
         ];
 
-        foreach (RoomBalancer::rebalance($rooms, $items) as $id => $room) {
+        $changes = RoomBalancer::rebalance($rooms, $items);
+        foreach ($changes as $id => $room) {
             $items[$id]['room'] = $room;
         }
 
-        // Queda una híbrida con 2 en línea + 1 presencial y la otra con 3 presenciales (le caben 2 más).
-        $byRoom = collect($items)->groupBy('room');
-        $hybrid = $byRoom->filter(fn ($students) => $students->contains('online', true));
+        // Pasan alumnos en línea con el teacher virtual y las cargas quedan parejas (de 45, 43 y 11 a menos de 15 de diferencia).
+        $this->assertContains('v8', $changes);
+        $this->assertTrue(collect($changes)->keys()->every(fn ($id) => $items[$id]['online']));
+        $loads = RoomBalancer::loads($rooms, $items);
+        $this->assertLessThan(15, max($loads) - min($loads));
+    }
+
+    public function test_make_room_moves_an_online_student_to_the_virtual_room_to_seat_an_in_person_one(): void
+    {
+        // Aula 5 híbrida (1 en línea + 2 presenciales, máximo 3), Aula 3 llena; Alfonso (virtual) con 2.
+        $rooms = ['a3' => $this->room(1), 'a5' => $this->room(2), 'v8' => $this->room(3, 5, 'virtual')];
+        $items = [
+            1 => $this->item('a3', 10), 2 => $this->item('a3', 10), 3 => $this->item('a3', 10), 4 => $this->item('a3', 10), 5 => $this->item('a3', 10),
+            6 => $this->item('a5', 10, online: true), 7 => $this->item('a5', 10), 8 => $this->item('a5', 10),
+            9 => $this->item('v8', 10, online: true), 10 => $this->item('v8', 10, online: true),
+        ];
+        $new = $this->item('', 10);
+
+        $this->assertNull(RoomBalancer::bestRoom(['a3' => $rooms['a3'], 'a5' => $rooms['a5']], $items, $new));
+        $this->assertSame([6 => 'v8'], RoomBalancer::makeRoom($rooms, $items, $new, ['a3', 'a5']));
+
+        // Sin lugar en ningún lado (la virtual llena), no hay movimiento.
+        $rooms['v8']['capacity'] = 2;
+        $this->assertNull(RoomBalancer::makeRoom($rooms, $items, $new, ['a3', 'a5']));
+    }
+
+    public function test_make_room_gathers_online_students_in_one_hybrid_room_when_there_is_no_virtual_room(): void
+    {
+        // Cada aula con 1 en línea y 2 presenciales (las dos híbridas, máximo 3): el presencial nuevo no cabe.
+        $rooms = ['a' => $this->room(1), 'b' => $this->room(2)];
+        $items = [
+            1 => $this->item('a', 10, online: true), 2 => $this->item('a', 10), 3 => $this->item('a', 10),
+            4 => $this->item('b', 10, online: true), 5 => $this->item('b', 10), 6 => $this->item('b', 10),
+        ];
+
+        $changes = RoomBalancer::makeRoom($rooms, $items, $this->item('', 10), ['a', 'b']);
+
+        // Se intercambia un alumno en línea con un presencial: una híbrida (2 en línea + 1) y la otra solo presencial.
+        $this->assertNotNull($changes);
+        foreach ($changes as $id => $room) {
+            $items[$id]['room'] = $room;
+        }
+        $hybrid = collect($items)->groupBy('room')->filter(fn ($students) => $students->contains('online', true));
         $this->assertCount(1, $hybrid);
-        $this->assertSame([2, 1], [$hybrid->first()->where('online', true)->count(), $hybrid->first()->where('online', false)->count()]);
-        $other = $byRoom->reject(fn ($students) => $students->contains('online', true))->first();
-        $this->assertCount(3, $other);
-        $this->assertSame(2, RoomBalancer::seatsFor($rooms[$other->first()['room']], $other->values()->all(), $this->item('', 5)));
     }
 }

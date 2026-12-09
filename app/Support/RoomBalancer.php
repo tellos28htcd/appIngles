@@ -88,13 +88,14 @@ final class RoomBalancer
     }
 
     /**
-     * Aula para un alumno nuevo: entre las que lo aceptan, la de menor carga (empates al azar).
+     * Aula para un alumno nuevo: entre las que lo aceptan, la de menor carga (empates al azar). El de línea entra
+     * igual a un aula física (híbrida) que a una virtual: gana la de menor carga.
      *
      * @param  array<string, array{group: string, capacity: int, teacher_id: ?int}>  $rooms
      * @param  array<int|string, array<string, mixed>>  $items
      * @param  array<string, mixed>  $item
      */
-    public static function bestRoom(array $rooms, array $items, array $item): ?string
+    public static function bestRoom(array $rooms, array $items, array $item, bool $random = true): ?string
     {
         $loads = self::loads($rooms, $items);
         $candidates = [];
@@ -116,43 +117,52 @@ final class RoomBalancer
 
         if ($same !== []) {
             $candidates = $same;
-        } elseif ($item['online']) {
-            $candidates = self::hybridCandidates($rooms, $items, $candidates);
         }
 
         $lowest = min($candidates);
         $ties = array_keys(array_filter($candidates, fn (int $load) => $load === $lowest));
 
-        return $ties[array_rand($ties)];
+        return $random ? $ties[array_rand($ties)] : $ties[0];
     }
 
     /**
-     * Un alumno en línea en aula física va a un aula que ya es híbrida (para juntar a los de línea y dejar las
-     * demás con su cupo presencial completo); si ninguna lo es, abre como híbrida la que tenga menos alumnos.
+     * Sin lugar para un alumno nuevo: el movimiento (mover un alumno o intercambiar dos) que le abre lugar en una de
+     * las aulas $targets, p. ej. pasar a un alumno en línea de un aula híbrida a una virtual (el aula vuelve a su cupo
+     * presencial). Entre los que sirven, el que deja las cargas más parejas con el alumno nuevo ya acomodado.
      *
      * @param  array<string, array{group: string, capacity: int, teacher_id: ?int}>  $rooms
      * @param  array<int|string, array<string, mixed>>  $items
-     * @param  array<string, int>  $candidates  aula => carga
-     * @return array<string, int>
+     * @param  array<string, mixed>  $item
+     * @param  list<string>  $targets  aulas donde puede quedar el alumno nuevo
+     * @return array<int|string, string>|null alumno => aula nueva
      */
-    private static function hybridCandidates(array $rooms, array $items, array $candidates): array
+    public static function makeRoom(array $rooms, array $items, array $item, array $targets): ?array
     {
-        $physical = array_filter($candidates, fn (int $load, string $key) => $rooms[$key]['group'] === 'physical', ARRAY_FILTER_USE_BOTH);
+        $targetRooms = array_intersect_key($rooms, array_flip($targets));
+        $best = null;
+        $bestCost = null;
 
-        if ($physical === []) {
-            return $candidates;
+        foreach (self::moves($rooms, $items) as $changes) {
+            $after = self::apply($items, $changes);
+
+            if (! self::valid($rooms, $after, $changes, $items)) {
+                continue;
+            }
+
+            $key = self::bestRoom($targetRooms, $after, $item, random: false);
+
+            if ($key === null) {
+                continue;
+            }
+
+            $cost = self::squares(self::loads($rooms, [...$after, '__new' => [...$item, 'room' => $key]]));
+
+            if ($bestCost === null || $cost < $bestCost || ($cost === $bestCost && count($changes) < count($best))) {
+                [$best, $bestCost] = [$changes, $cost];
+            }
         }
 
-        $hybrid = array_filter($physical, fn (int $load, string $key) => self::isHybrid($rooms[$key], self::itemsIn($items, $key)), ARRAY_FILTER_USE_BOTH);
-
-        if ($hybrid !== []) {
-            return $hybrid;
-        }
-
-        $counts = array_map(fn (string $key) => count(self::itemsIn($items, $key)), array_combine(array_keys($physical), array_keys($physical)));
-        $fewest = min($counts);
-
-        return array_filter($physical, fn (int $load, string $key) => $counts[$key] === $fewest, ARRAY_FILTER_USE_BOTH);
+        return $best;
     }
 
     /**
@@ -167,10 +177,10 @@ final class RoomBalancer
     }
 
     /**
-     * Reacomoda a los alumnos que se pueden mover: primero junta a los de línea en el menor número de aulas
-     * híbridas (así las demás aulas físicas conservan su cupo presencial) y luego deja las cargas de cada
-     * grupo (físicas e híbridas; virtuales) lo más parejas posible. Mueve o intercambia alumnos mientras baje
-     * el número de aulas híbridas o, sin subirlo, la suma de los cuadrados de las cargas.
+     * Reacomoda a los alumnos que se pueden mover para que las cargas de todos los teachers de la hora (aulas
+     * físicas, híbridas y virtuales juntas) queden lo más parejas posible. El de línea puede pasar de un aula
+     * híbrida a una virtual y al revés; el presencial, solo entre aulas físicas. Mueve o intercambia alumnos
+     * mientras baje la suma de los cuadrados de las cargas (con la misma suma, si quita aulas híbridas).
      *
      * @param  array<string, array{group: string, capacity: int, teacher_id: ?int}>  $rooms
      * @param  array<int|string, array<string, mixed>>  $items
@@ -231,52 +241,17 @@ final class RoomBalancer
      */
     private static function bestMove(array $rooms, array $items): ?array
     {
-        $loads = self::loads($rooms, $items);
+        $squares = self::squares(self::loads($rooms, $items));
+        $hybrids = self::hybridCount($rooms, $items);
         $best = null;
         $bestScore = [0, 0];
 
-        foreach ($items as $id => $item) {
-            if (! $item['movable'] || $item['room'] === null || ! isset($rooms[$item['room']])) {
-                continue;
-            }
+        foreach (self::moves($rooms, $items) as $changes) {
+            $after = self::apply($items, $changes);
+            $score = [$squares - self::squares(self::loads($rooms, $after)), $hybrids - self::hybridCount($rooms, $after)];
 
-            $from = $item['room'];
-            $fromItems = self::itemsIn($items, $from);
-
-            foreach ($rooms as $to => $room) {
-                $to = (string) $to;
-
-                if ($to === $from || $room['group'] !== $rooms[$from]['group']) {
-                    continue;
-                }
-
-                $toItems = self::itemsIn($items, $to);
-                $hybridBefore = (int) self::isHybrid($rooms[$from], $fromItems) + (int) self::isHybrid($room, $toItems);
-
-                // Mover el alumno a otra aula.
-                $fromAfter = self::itemsIn($items, $from, except: $id);
-                $toAfter = [...$toItems, $item];
-                $score = self::score($rooms[$from], $room, $fromAfter, $toAfter, $hybridBefore,
-                    self::gain($loads[$from], $loads[$to], $item['weight'], 0));
-                if (self::better($score, $bestScore) && self::fits($room, $toAfter)) {
-                    [$best, $bestScore] = [[$id => $to], $score];
-                }
-
-                // Intercambiarlo con un alumno de esa aula.
-                foreach ($items as $otherId => $other) {
-                    if ($other['room'] !== $to || ! $other['movable']) {
-                        continue;
-                    }
-
-                    $fromAfter = [...self::itemsIn($items, $from, except: $id), $other];
-                    $toAfter = [...self::itemsIn($items, $to, except: $otherId), $item];
-                    $score = self::score($rooms[$from], $room, $fromAfter, $toAfter, $hybridBefore,
-                        self::gain($loads[$from], $loads[$to], $item['weight'], $other['weight']));
-
-                    if (self::better($score, $bestScore) && self::fits($rooms[$from], $fromAfter) && self::fits($room, $toAfter)) {
-                        [$best, $bestScore] = [[$id => $to, $otherId => $from], $score];
-                    }
-                }
+            if (self::better($score, $bestScore) && self::valid($rooms, $after, $changes, $items)) {
+                [$best, $bestScore] = [$changes, $score];
             }
         }
 
@@ -284,26 +259,113 @@ final class RoomBalancer
     }
 
     /**
-     * Valor de un movimiento: [aulas híbridas que se quitan, baja de la suma de cuadrados]. Nunca se acepta uno
-     * que abra más aulas híbridas.
+     * Movimientos posibles: mover a un alumno a otra aula o intercambiarlo con uno de esa aula. El presencial solo
+     * entre aulas físicas; el de línea también entre una física (híbrida) y una virtual.
      *
-     * @param  array<string, mixed>  $fromRoom
-     * @param  array<string, mixed>  $toRoom
-     * @param  list<array<string, mixed>>  $fromAfter
-     * @param  list<array<string, mixed>>  $toAfter
-     * @return array{int, int}
+     * @param  array<string, array<string, mixed>>  $rooms
+     * @param  array<int|string, array<string, mixed>>  $items
+     * @return list<array<int|string, string>>
      */
-    private static function score(array $fromRoom, array $toRoom, array $fromAfter, array $toAfter, int $hybridBefore, int $gain): array
+    private static function moves(array $rooms, array $items): array
     {
-        $hybridAfter = (int) self::isHybrid($fromRoom, $fromAfter) + (int) self::isHybrid($toRoom, $toAfter);
+        $moves = [];
+        $movable = array_filter($items, fn (array $item) => $item['movable'] && $item['room'] !== null && isset($rooms[$item['room']]));
 
-        return [$hybridBefore - $hybridAfter, $gain];
+        foreach ($movable as $id => $item) {
+            $from = $item['room'];
+
+            foreach ($rooms as $to => $room) {
+                $to = (string) $to;
+
+                if ($to === $from || ! self::canGo($item, $rooms[$from], $room)) {
+                    continue;
+                }
+
+                $moves[] = [$id => $to];
+
+                foreach ($movable as $otherId => $other) {
+                    // Cada intercambio una sola vez (desde el alumno con la llave menor).
+                    if ($other['room'] === $to && strcmp((string) $id, (string) $otherId) < 0 && self::canGo($other, $room, $rooms[$from])) {
+                        $moves[] = [$id => $to, $otherId => $from];
+                    }
+                }
+            }
+        }
+
+        return $moves;
     }
 
     /**
-     * ¿El movimiento mejora (primero menos aulas híbridas, luego cargas más parejas) y supera al mejor hasta ahora?
+     * ¿El alumno puede pasar de un aula a otra? Del mismo grupo, sí; entre física y virtual, solo el de línea.
      *
-     * @param  array{int, int}  $score
+     * @param  array<string, mixed>  $item
+     * @param  array<string, mixed>  $from
+     * @param  array<string, mixed>  $to
+     */
+    private static function canGo(array $item, array $from, array $to): bool
+    {
+        return $from['group'] === $to['group'] || $item['online'];
+    }
+
+    /**
+     * @param  array<int|string, array<string, mixed>>  $items
+     * @param  array<int|string, string>  $changes
+     * @return array<int|string, array<string, mixed>>
+     */
+    private static function apply(array $items, array $changes): array
+    {
+        foreach ($changes as $id => $room) {
+            $items[$id]['room'] = $room;
+        }
+
+        return $items;
+    }
+
+    /**
+     * ¿Siguen cabiendo las aulas que tocó el movimiento?
+     *
+     * @param  array<string, array<string, mixed>>  $rooms
+     * @param  array<int|string, array<string, mixed>>  $after
+     * @param  array<int|string, string>  $changes
+     * @param  array<int|string, array<string, mixed>>  $before
+     */
+    private static function valid(array $rooms, array $after, array $changes, array $before): bool
+    {
+        $touched = array_unique([...array_values($changes), ...array_map(fn ($id) => $before[$id]['room'], array_keys($changes))]);
+
+        foreach ($touched as $key) {
+            if (! self::fits($rooms[$key], self::itemsIn($after, $key))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @param  array<string, int>  $loads */
+    private static function squares(array $loads): int
+    {
+        return array_sum(array_map(fn (int $load) => $load ** 2, $loads));
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $rooms
+     * @param  array<int|string, array<string, mixed>>  $items
+     */
+    private static function hybridCount(array $rooms, array $items): int
+    {
+        $count = 0;
+        foreach ($rooms as $key => $room) {
+            $count += (int) self::isHybrid($room, self::itemsIn($items, (string) $key));
+        }
+
+        return $count;
+    }
+
+    /**
+     * ¿El movimiento mejora (primero cargas más parejas; con las mismas, menos aulas híbridas) y supera al mejor?
+     *
+     * @param  array{int, int}  $score  [baja de la suma de cuadrados, aulas híbridas que se quitan]
      * @param  array{int, int}  $bestScore
      */
     private static function better(array $score, array $bestScore): bool
@@ -313,15 +375,6 @@ final class RoomBalancer
         }
 
         return $score[0] > $bestScore[0] || ($score[0] === $bestScore[0] && $score[1] > $bestScore[1]);
-    }
-
-    /** Cuánto baja la suma de cuadrados al pasar $moved de "from" a "to" y $back de "to" a "from". */
-    private static function gain(int $fromLoad, int $toLoad, int $moved, int $back): int
-    {
-        $before = $fromLoad ** 2 + $toLoad ** 2;
-        $after = ($fromLoad - $moved + $back) ** 2 + ($toLoad + $moved - $back) ** 2;
-
-        return $before - $after;
     }
 
     /**

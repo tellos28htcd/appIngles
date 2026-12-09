@@ -12,10 +12,10 @@ Decisiones del 18-nov-2026. Primer submódulo: **Calificaciones**.
   Reporte de Alumno, Junta academica, Capacitacion, Contestar libro, Convivencia, Solicitud de permisos para field
   trip, Compra de material para Field trip) o **ambos** (Material extra). Se eligen como **observación de cada
   práctica al calificar** (opcional, `kardex_entries.observation_reason_id`; para el reporte de seguimiento del
-  alumno), al dejar una reservación "Sin calificación" o al calificar días después. **Observación al calificar**
+  alumno), al guardar solo la observación (sin calificación) o al calificar días después. **Observación al calificar**
   (5-dic-2026): el teacher, Recepción y Administración (y Coordinación académica) ven las mismas 8 — No avanzó, Pendiente
   de completar, Pendiente de revisar, Repetir, Sección A completada, Revisar correcciones, Completar correcciones y
-  Material extra; las del personal ya no son observaciones. Para "Sin calificación" y calificar días después: el teacher los suyos, Recepción los
+  Material extra; las del personal ya no son observaciones. Para calificar días después: el teacher los suyos, Recepción los
   dos, Administración y Coordinación los del personal. "Ambos" lo ven todos.
 - **Actividades** (Catálogos académicos) tiene la columna "Calificación en Kardex" (`activities.grade_type`):
   1–3 firma, 4–7 A/B/C; se puede cambiar por actividad.
@@ -23,7 +23,7 @@ Decisiones del 18-nov-2026. Primer submódulo: **Calificaciones**.
 ## Calificaciones (Kardex → Calificaciones)
 - Listado del día como en la Agenda: todos los reservados de cada hora (sin cancelados ni lista de espera).
   **Primero se registra la asistencia** ("Asistió") en la Agenda; sin ella no sale el botón **"Calificaciones"** (ni en
-  la Agenda ni aquí) y no se puede calificar, solo dejar "Sin calificación" (23-nov-2026).
+  la Agenda ni aquí) y no se puede calificar (23-nov-2026).
   Filtros por hora, teacher y alumno (solo sus sesiones del día; en sesión). El **teacher solo ve a sus alumnos**.
 - Clic en el alumno: ventana con su nombre, la práctica reservada y **3 prácticas**: la que indica el Kardex
   (la siguiente sin calificar según el **Orden** del catálogo de Prácticas; sin nada calificado, la de la
@@ -43,8 +43,10 @@ Decisiones del 18-nov-2026. Primer submódulo: **Calificaciones**.
   - Se ve en: el expediente ("Presentación pendiente"), la Agenda y Calificaciones (etiqueta junto al alumno), Nueva
     reservación, Agendar y Mi avance del alumno (en ámbar).
 - En la Agenda, cada reservación calificable tiene el botón **"Calificaciones"** que abre esta misma ventana.
-- **Sin calificación**: motivo + comentario en la reservación (`bookings.ungraded_reason_id`, `ungraded_comment`);
-  el Kardex no avanza y la práctica se vuelve a asignar.
+- **La calificación no es obligatoria** (8-dic-2026): ya no están los botones "Calificar" / "Sin calificación". Si se
+  deja "Sin calificar" y se elige una observación, se guarda la observación en la reservación
+  (`bookings.ungraded_reason_id`) y la calificación sigue pendiente (el Kardex no avanza; se puede calificar después).
+  Sin calificación ni observación no se guarda nada.
 - **Fechas**: hoy o hasta **4 días antes** (`KardexService::DAYS_BACK`); un día anterior pedía motivo y comentario
   (`kardex_entries.late_reason_id`, `late_comment`); **deshabilitado por ahora** (1-dic-2026,
   `KardexService::ASKS_LATE_REASON = false`): se califica sin pedirlos. No se califica a futuro.

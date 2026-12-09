@@ -66,13 +66,6 @@ class GradesDay extends Component
 
     public string $lateComment = '';
 
-    /** "Sin calificación" con motivo y comentario. */
-    public bool $ungraded = false;
-
-    public ?int $ungradedReasonId = null;
-
-    public string $ungradedComment = '';
-
     /** Corrección (Coordinador / Administrador): kardex_entry => grade. @var array<int, string> */
     public array $corrections = [];
 
@@ -129,9 +122,9 @@ class GradesDay extends Component
         $this->authorize('gradeBooking', [KardexEntry::class, $booking]);
 
         $this->resetValidation();
-        $this->reset('grades', 'observations', 'lateReasonId', 'lateComment', 'ungraded', 'ungradedReasonId', 'ungradedComment');
-        $this->ungradedReasonId = $booking->ungraded_reason_id;
-        $this->ungradedComment = (string) $booking->ungraded_comment;
+        $this->reset('grades', 'observations', 'lateReasonId', 'lateComment');
+        // La observación que ya tiene (guardada sin calificación).
+        $this->observations[0] = (string) ($booking->ungraded_reason_id ?? '');
         $this->corrections = $booking->kardexEntries()->withoutGlobalScope('school')->pluck('grade_id', 'id')->map(fn ($id) => (string) $id)->all();
         $this->gradingId = $booking->id;
     }
@@ -144,7 +137,7 @@ class GradesDay extends Component
 
         if ($this->signsOnce($booking)) {
             $kardex->gradeClub($booking, $this->grades[0] !== '' ? (int) $this->grades[0] : null, auth()->user(), $this->today(), $this->lateReasonId, $this->lateComment, $this->observations[0] ?? null);
-            $saved = 1;
+            $saved = (int) ($this->grades[0] !== '');
         } else {
             $saved = $kardex->gradeSession($booking, $this->grades, auth()->user(), $this->today(), $this->lateReasonId, $this->lateComment, $this->observations);
         }
@@ -152,21 +145,7 @@ class GradesDay extends Component
         $this->gradingId = null;
         unset($this->bookings);
         $this->dispatch('kardex-saved');
-        $this->dispatch('toast', type: 'success', message: trans_choice('kardex.messages.graded', $saved));
-    }
-
-    public function saveUngraded(KardexService $kardex): void
-    {
-        $booking = $this->findBooking($this->gradingId);
-        $this->authorize('gradeBooking', [KardexEntry::class, $booking]);
-        $this->resetValidation();
-
-        $kardex->markUngraded($booking, $this->ungradedReasonId, $this->ungradedComment, $this->today(), auth()->user());
-
-        $this->gradingId = null;
-        unset($this->bookings);
-        $this->dispatch('kardex-saved');
-        $this->dispatch('toast', type: 'success', message: __('kardex.messages.ungraded'));
+        $this->dispatch('toast', type: 'success', message: $saved > 0 ? trans_choice('kardex.messages.graded', $saved) : __('kardex.messages.observed'));
     }
 
     public function changeGrade(int $entryId, KardexService $kardex): void

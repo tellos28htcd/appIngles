@@ -160,15 +160,10 @@
             @elseif ($grading['steps'] === [])
                 <p class="rounded-lg bg-surface p-3 text-sm text-ink-700">{{ __('kardex.nothing_to_grade') }}</p>
             @else
-                <div class="flex gap-2" role="tablist">
-                    <x-ui.button :variant="$ungraded ? 'ghost' : 'primary'" size="sm" wire:click="$set('ungraded', false)">{{ __('kardex.tab_grade') }}</x-ui.button>
-                    <x-ui.button :variant="$ungraded ? 'primary' : 'ghost'" size="sm" wire:click="$set('ungraded', true)">{{ __('kardex.tab_ungraded') }}</x-ui.button>
-                </div>
-
-                @if (! $ungraded && ! $grading['attended'])
-                    {{-- Primero se registra la asistencia en la Agenda; "Sin calificación" sí se puede. --}}
+                @if (! $grading['attended'])
+                    {{-- Primero se registra la asistencia en la Agenda. --}}
                     <p class="rounded-lg bg-warning-50 p-3 text-sm font-semibold text-warning-700">{{ __('kardex.not_attended') }}</p>
-                @elseif (! $ungraded)
+                @else
                     {{-- Las 3 prácticas que siguen en el Kardex: se califican en orden, sin saltarse ninguna. --}}
                     <p class="text-sm text-ink-700">{{ __('kardex.in_order_hint') }}</p>
                     <ol class="flex flex-col gap-3">
@@ -202,20 +197,13 @@
                             <x-ui.textarea name="lateComment" :label="__('kardex.comment')" wire:model="lateComment" rows="2" maxlength="255" />
                         </div>
                     @endif
-                @else
-                    {{-- Sin calificación: motivo del catálogo y comentario; el Kardex no avanza. --}}
-                    <p class="text-sm text-ink-700">{{ __('kardex.ungraded_hint') }}</p>
-                    <x-ui.select name="ungradedReasonId" :label="__('kardex.reason')" :options="$reasonOptions" :placeholder="__('kardex.choose_reason')" wire:model="ungradedReasonId" />
-                    <x-ui.textarea name="ungradedComment" :label="__('kardex.comment')" wire:model="ungradedComment" rows="2" maxlength="255" />
                 @endif
             @endif
         @endif
         <x-slot:footer>
             <x-ui.button variant="ghost" x-on:click="open = null">{{ __('agenda.actions.close') }}</x-ui.button>
             @if ($booking && $grading['gradable'] && $grading['steps'] !== [])
-                @if ($ungraded)
-                    <x-ui.button wire:click="saveUngraded">{{ __('kardex.actions.save_ungraded') }}</x-ui.button>
-                @elseif ($grading['attended'])
+                @if ($grading['attended'])
                     <x-ui.button wire:click="save">{{ __('kardex.actions.save') }}</x-ui.button>
                 @endif
             @endif

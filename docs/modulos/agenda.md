@@ -47,7 +47,7 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
   - Se ofrecen las horas del panel con aula, sin club ni actividad de coordinación, y sin la columna "Lista de espera".
   - El aula la asigna el **balanceo por pesos** (ver abajo): la de menor carga entre las que aceptan al alumno.
   - Si todas están llenas y "Agendar en lista de espera" está activo, el alumno entra a la **lista de espera** y lo ve así en Mi agenda.
-- **Práctica en línea:** primero híbrida en un aula física; llenas, un aula virtual del catálogo (ver "Balanceo por pesos").
+- **Práctica en línea:** al aula de menor carga, física (híbrida) o virtual del catálogo (ver "Balanceo por pesos").
 - **Club:**
   - Se ofrecen los clubs programados.
   - El nivel del alumno debe estar en la abreviatura del club.
@@ -150,13 +150,12 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
   - El aula audiovisual (marcada para clubs) nunca recibe prácticas mientras tenga esa marca.
   - Física solo presencial: el cupo por sesión de Mi Instituto.
   - Física híbrida (con alumnos en línea): máximo 3 (sin pasar el cupo por sesión) y a lo más 2 en línea.
-  - En línea: primero híbrida en un aula física; llenas, un aula virtual del catálogo.
-  - **Los de línea se juntan** (19-nov-2026): el alumno en línea va al aula que ya es híbrida (hasta 2 en línea + 1
-    presencial); solo si no cabe se abre otra híbrida, la de menos alumnos. Así las demás aulas físicas conservan su
-    cupo presencial completo (p. ej. 2 en línea + 1 presencial en un aula y 5 presenciales en la otra).
+  - En línea (8-dic-2026): al aula de menor carga, física (queda híbrida) o virtual. Ya no se juntan los de línea en
+    una sola híbrida: solo cuando un presencial necesita el lugar (ver "Abrir lugar").
   - (nov-2026) Se eliminó la actividad PR y la regla "uno a uno"; también las actividades 8 y 9 (DP, CE).
 - **Al agendar:** el alumno va al aula de menor carga que lo acepta; después se **rebalancea** la hora.
-- **Rebalanceo** (al agendar, cancelar, pasar de la lista de espera o cambiar de actividad): se mueven alumnos (o se intercambian) solo de aula y teacher, misma fecha y hora: primero para quedar con el menor número de aulas híbridas y luego mientras bajen las diferencias de carga (nunca abre otra híbrida). Físicas e híbridas se balancean juntas; las virtuales entre ellas. Si al agendar o al pasar de la lista de espera no hay lugar, primero se rebalancea la hora y se vuelve a intentar.
+- **Rebalanceo** (al agendar, cancelar, pasar de la lista de espera o cambiar de actividad; 8-dic-2026): se mueven alumnos (o se intercambian) solo de aula y teacher, misma fecha y hora, mientras bajen las diferencias de carga entre **todos** los teachers de la hora (físicas, híbridas y virtuales juntas; con la misma carga, se prefiere quitar aulas híbridas). El presencial solo se mueve entre aulas físicas; el de línea también entre un aula híbrida y una virtual (p. ej. de un aula híbrida pesada con el teacher virtual que tiene un alumno).
+- **Abrir lugar** (8-dic-2026): si al agendar (o al pasar de la lista de espera) no hay lugar, el sistema busca el movimiento de otro alumno (o intercambio) que le abra lugar, p. ej. pasar al alumno en línea de un aula híbrida llena a un aula virtual con lugar: el aula vuelve a su cupo presencial y ahí entra el nuevo, sin lista de espera. Al agendar ya se ofrece ese lugar. Solo si ningún movimiento sirve va a la lista de espera. Recepción ve la propuesta de la lista de espera también cuando el lugar se abre así.
   - No se mueve a quien ya asistió, ni a un aula con un teacher que el alumno excluyó en su expediente; se respetan las reglas de aulas.
   - Se deja de balancear **3 minutos antes** de la clase. La tolerancia de 10 minutos de recepción para agendar después de empezar sigue igual.
   - Cada movimiento queda en el historial ("Cambió de aula por balanceo") y el alumno recibe un aviso en su cuenta (ventana al entrar, hasta "Entendido"); en Mi agenda ve su aula nueva.

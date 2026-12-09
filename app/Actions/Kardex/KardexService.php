@@ -198,8 +198,11 @@ final class KardexService
         }, array_slice(array_values($gradeIds), 0, count($steps)));
 
         $filled = count(array_filter($gradeIds));
+        // Sin calificación: basta la observación; la práctica sigue pendiente de calificar.
         if ($filled === 0) {
-            throw ValidationException::withMessages(['grades' => __('kardex.validation.none')]);
+            $this->observeOnly($booking, $observationIds, $actor);
+
+            return 0;
         }
         // Sin huecos: todas las calificadas van seguidas desde la primera.
         if (array_slice($gradeIds, 0, $filled) !== array_values(array_filter($gradeIds))) {
@@ -277,7 +280,13 @@ final class KardexService
             throw ValidationException::withMessages(['grades' => __('kardex.validation.club_done')]);
         }
 
-        $grade = $gradeId ? $this->grades($booking->school_id, GradeType::Signature)->firstWhere('id', $gradeId) : null;
+        if (! $gradeId) {
+            $this->observeOnly($booking, [$observationId], $actor);
+
+            return;
+        }
+
+        $grade = $this->grades($booking->school_id, GradeType::Signature)->firstWhere('id', $gradeId);
         if ($grade === null) {
             throw ValidationException::withMessages(['grades.0' => __('kardex.validation.club_grade')]);
         }
@@ -301,23 +310,22 @@ final class KardexService
         });
     }
 
-    /** "Sin calificación": motivo del catálogo y comentario; el Kardex no avanza. */
-    public function markUngraded(Booking $booking, ?int $reasonId, ?string $comment, CarbonInterface $today, ?User $actor = null): void
+    /**
+     * Se guarda sin calificación, solo con la observación (la primera elegida): queda en la reservación y la práctica
+     * sigue pendiente de calificar (el Kardex no avanza).
+     *
+     * @param  list<int|string|null>  $observationIds
+     */
+    private function observeOnly(Booking $booking, array $observationIds, User $actor): void
     {
-        $this->ensureGradable($booking, $today);
+        $observationId = collect($observationIds)->first(fn ($id) => $id !== null && $id !== '');
+        $observation = $observationId !== null ? $this->reasonFor($booking, $observationId, $actor, observation: true) : null;
 
-        $reason = $this->reasonFor($booking, $reasonId, $actor);
-        $comment = trim((string) $comment);
-
-        $errors = array_filter([
-            'ungradedReasonId' => $reason === null ? __('kardex.validation.ungraded_reason') : null,
-            'ungradedComment' => mb_strlen($comment) > 255 ? __('kardex.validation.comment_max') : null,
-        ]);
-        if ($errors !== []) {
-            throw ValidationException::withMessages($errors);
+        if ($observation === null) {
+            throw ValidationException::withMessages(['grades' => __('kardex.validation.none')]);
         }
 
-        $booking->update(['ungraded_reason_id' => $reason->id, 'ungraded_comment' => $comment === '' ? null : $comment]);
+        $booking->update(['ungraded_reason_id' => $observation->id, 'ungraded_comment' => null]);
     }
 
     // ── Corregir (Coordinador académico / Administrador) ──────────
