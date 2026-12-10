@@ -47,6 +47,7 @@ return [
         'accepted' => 'Aceptó el lugar ofrecido',
         'offer_declined' => 'Rechazó el lugar ofrecido',
         'offer_expired' => 'No contestó a tiempo el lugar ofrecido',
+        'activity_reordered' => 'Se acomodó su actividad en orden (cambio de hora)',
     ],
 
     'moved' => [
@@ -121,6 +122,7 @@ return [
         'loads' => 'Carga de cada aula',
         'hybrid' => 'híbrida',
         'idle' => 'Disponible: aún sin alumnos a esa hora',
+        'club' => 'Club :code',
         'waitlist_hint' => 'En lista de espera: no cuenta en la carga hasta que tenga aula',
     ],
     'virtual_classroom' => 'Aula virtual :name',

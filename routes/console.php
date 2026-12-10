@@ -14,3 +14,6 @@ Schedule::command('students:birthday-greetings')->dailyAt(config('appingles.birt
 
 // Lugares ofrecidos desde la lista de espera: avisa al abrir el horario y vence los no contestados.
 Schedule::command('agenda:waitlist-offers')->everyMinute()->withoutOverlapping();
+
+// Balanceo de aulas de las horas de hoy y lista de espera (corrige lo que cambió sin pasar por el balanceo).
+Schedule::command('agenda:rebalance')->everyMinute()->withoutOverlapping();

@@ -492,6 +492,75 @@ final class AgendaService
     }
 
     /**
+     * Revisión de cada minuto (agenda:rebalance): las horas de hoy que todavía se balancean quedan con las cargas parejas
+     * y, si a una hora le cabe alguien de la lista de espera (libre o moviendo a otro alumno), se le ofrece el lugar. Así
+     * se corrige lo que cambió sin pasar por el balanceo (p. ej. al calificar se recorren las actividades y sus pesos).
+     *
+     * @return int alumnos movidos o con lugar ofrecido
+     */
+    public function rebalanceDay(School $school, CarbonInterface $date): int
+    {
+        $count = 0;
+        $slotIds = Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
+            ->whereIn('kind', BookingKind::practiceRoomKinds())->active()->distinct()->pluck('schedule_slot_id');
+
+        foreach (ScheduleSlot::withoutGlobalScope('school')->whereIn('id', $slotIds)->get() as $slot) {
+            if (! $this->beforeRebalanceCutoff($school, $date, $slot)) {
+                continue;
+            }
+
+            $count += $this->rebalance($school, $date, $slot, null);
+            $count += count($this->fillFromWaitlist($school, $date, $slot, null));
+        }
+
+        return $count;
+    }
+
+    /**
+     * Las prácticas reservadas del alumno (sin calificar) desde ese día quedan en el orden de su ruta según su fecha y
+     * hora: p. ej. si Recepción pasa la de las 14 a las 12, la de las 12 toma la actividad que iba primero. Se rebalancean
+     * las horas cuya actividad (y su peso) cambió.
+     *
+     * @return int reservaciones con otra actividad
+     */
+    public function reorderActivities(Booking $booking, ?User $user): int
+    {
+        $school = School::findOrFail($booking->school_id);
+        $path = new ProgressPath($school);
+        $bookings = Booking::withoutGlobalScope('school')->where('student_id', $booking->student_id)->active()->where('kind', BookingKind::Session)
+            ->whereNotNull('lesson_id')->whereNull('ungraded_reason_id')->whereDoesntHave('kardexEntries')
+            ->whereDate('date', '>=', $booking->date->toDateString())
+            ->with(['slot' => fn ($query) => $query->withoutGlobalScope('school'), 'student' => fn ($query) => $query->withoutGlobalScope('school')])->get()
+            ->sortBy(fn (Booking $item) => $item->date->toDateString().'|'.$item->slot?->starts_at)->values();
+        $indices = $bookings->map(fn (Booking $item) => $path->nearestIndex($item->lesson_id, $item->activity_number, before: true));
+
+        if ($indices->containsStrict(null)) {
+            return 0;
+        }
+
+        $sorted = $indices->sort()->values();
+        $changed = [];
+
+        foreach ($bookings as $position => $item) {
+            $step = $path->at($sorted[$position]);
+
+            if ($step === null || ($item->lesson_id === $step['lesson_id'] && $item->activity_number === $step['activity_number'])) {
+                continue;
+            }
+
+            $item->update(['book_id' => $step['book_id'], 'lesson_id' => $step['lesson_id'], 'activity_number' => $step['activity_number']]);
+            $this->log($item, 'activity_reordered', $step['label'], $user);
+            $changed[$item->date->toDateString().'|'.$item->schedule_slot_id] = $item;
+        }
+
+        foreach ($changed as $item) {
+            $item->slot && $this->rebalance($school, $item->date, $item->slot, $user);
+        }
+
+        return count($changed);
+    }
+
+    /**
      * Aulas donde puede quedar una práctica: el presencial en las físicas; el de línea en las físicas (híbrida) y
      * en las virtuales. Con $onlyTeacherId, solo las de ese teacher.
      *
@@ -1503,6 +1572,8 @@ final class AgendaService
                 $this->rebalance($school, $date, $before, $user);
                 $this->fillFromWaitlist($school, $date, $before, $user);
             }
+            // Sus prácticas del día quedan en el orden de la ruta según la hora nueva (actividad y peso).
+            $this->reorderActivities($booking, $user) > 0 && $booking->refresh();
             $booking->unsetRelation('classroom');
             $this->log($booking, 'slot_changed', mb_substr($before?->range().' → '.$slot->range().' · '.$booking->placeLabel(), 0, 255), $user);
 

@@ -159,16 +159,20 @@
                                                         @continue
                                                     @endif
                                                     @php($pickable = $load['idle'] && $canAssignTeacherActivity && ! empty($load['teacher_id']))
-                                                    <{{ $pickable ? 'button' : 'span' }} @if ($pickable) type="button" wire:click="pickIdle({{ $load['teacher_id'] }}, {{ $load['slot_id'] }})" @endif
+                                                    {{-- Con entrega de material, mentoría o presentación: clic para cambiar esa reservación. --}}
+                                                    @php($specialEdit = ! $pickable && $canManage && ! empty($load['special_booking_id']))
+                                                    @php($clickable = $pickable || $specialEdit)
+                                                    <{{ $clickable ? 'button' : 'span' }} @if ($pickable) type="button" wire:click="pickIdle({{ $load['teacher_id'] }}, {{ $load['slot_id'] }})" @elseif ($specialEdit) type="button" wire:click="editBooking({{ $load['special_booking_id'] }})" title="{{ __('agenda.edit.open') }}" @endif
                                                         @class(['inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm font-semibold',
                                                         'border-primary-200 bg-white text-ink-700' => ! $load['idle'], 'border-warning-200 bg-warning-50 text-warning-700' => $load['idle'],
-                                                        'cursor-pointer hover:bg-warning-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning-500' => $pickable])
+                                                        'cursor-pointer hover:bg-warning-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning-500' => $pickable,
+                                                        'cursor-pointer hover:bg-primary-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500' => $specialEdit])
                                                           @if ($load['idle']) title="{{ __($pickable ? 'agenda.idle.pick' : 'agenda.weights.idle') }}" @endif>
-                                                        {{ $load['virtual'] ? __('agenda.virtual_classroom', ['name' => $load['room']]) : __('agenda.room', ['name' => $load['room']]) }}@if ($load['hybrid']) <span class="text-xs font-normal text-info-700">({{ __('agenda.weights.hybrid') }})</span>@endif
-                                                        · {{ $load['teacher'] }}@if (! empty($load['special'])) · <span class="font-bold text-accent-800">{{ implode(', ', $load['special']) }}</span>@endif
+                                                        @if ($load['room'] !== ''){{ $load['virtual'] ? __('agenda.virtual_classroom', ['name' => $load['room']]) : __('agenda.room', ['name' => $load['room']]) }}@if ($load['hybrid']) <span class="text-xs font-normal text-info-700">({{ __('agenda.weights.hybrid') }})</span>@endif
+                                                        · @endif{{ $load['teacher'] }}@if (! empty($load['special'])) · <span class="font-bold text-accent-800">{{ implode(', ', $load['special']) }}</span>@endif
                                                         · <span @class(['font-bold tabular-nums', 'text-primary-700' => ! $load['idle']]) title="{{ __('agenda.weights.load') }}">{{ $load['total'] }}</span>
-                                                        @if ($pickable)<x-ui.icon name="plus" class="size-3.5" />@endif
-                                                    </{{ $pickable ? 'button' : 'span' }}>
+                                                        @if ($pickable)<x-ui.icon name="plus" class="size-3.5" />@elseif ($specialEdit)<x-ui.icon name="pencil" class="size-3.5" />@endif
+                                                    </{{ $clickable ? 'button' : 'span' }}>
                                                 @endforeach
                                             </span>
                                         @endif

@@ -652,6 +652,38 @@ class AgendaDay extends Component
         ];
     }
 
+    /**
+     * Teachers de cada hora del día que no salen como aula de práctica: los que dan un club (con su club) y los que están
+     * en el panel sin aula (en amarillo, sin alumnos). Para el encabezado de la hora.
+     *
+     * @return Collection<int, list<array<string, mixed>>> schedule_slot_id => chips
+     */
+    private function otherTeachersOfTheDay(): Collection
+    {
+        $chips = [];
+
+        foreach (ClubSession::query()->whereDate('date', $this->date)->with(['club', 'classroom', 'extraTeachers'])->get() as $club) {
+            foreach ($club->teacherIds() as $teacherId) {
+                $chips[$club->schedule_slot_id][$teacherId] = ['room' => (string) $club->classroom?->name, 'virtual' => (bool) $club->classroom?->is_virtual,
+                    'hybrid' => false, 'teacher' => '', 'teacher_id' => $teacherId, 'total' => 0, 'idle' => false,
+                    'activity' => __('agenda.weights.club', ['code' => $club->code])];
+            }
+        }
+
+        $unassigned = TeacherAvailability::query()->whereDate('date', $this->date)->where('is_absent', false)->whereNull('classroom_id')
+            ->whereNull('club_session_id')->whereNull('coordinator_session_id')->get();
+        foreach ($unassigned as $cell) {
+            $chips[$cell->schedule_slot_id][$cell->teacher_id] ??= ['room' => '', 'virtual' => false, 'hybrid' => false, 'teacher' => '',
+                'teacher_id' => $cell->teacher_id, 'total' => 0, 'idle' => true, 'slot_id' => $cell->schedule_slot_id];
+        }
+
+        $teachers = Teacher::query()->whereIn('id', collect($chips)->flatMap(fn (array $items) => array_keys($items))->unique()->all())->get()->keyBy('id');
+
+        return collect($chips)->map(fn (array $items) => collect($items)
+            ->reject(fn (array $chip) => ! isset($teachers[$chip['teacher_id']]) || $teachers[$chip['teacher_id']]->is_waitlist)
+            ->map(fn (array $chip) => [...$chip, 'teacher' => (string) $teachers[$chip['teacher_id']]->panelName()])->values()->all());
+    }
+
     // ── Datos ─────────────────────────────────────────────────────
 
     /**
@@ -681,11 +713,14 @@ class AgendaDay extends Component
                 'virtual' => $room->first()->teacher_availability_id === null,
                 'hybrid' => in_array($room->first()->teacher_availability_id, $hybrid, true),
                 'teacher' => $room->first()->teacher?->panelName() ?? '—',
+                'teacher_id' => $room->first()->teacher_id,
                 'total' => (int) $room->sum(fn (Booking $booking) => $weights[$booking->id] ?? 0),
                 'idle' => false,
                 // Entrega de material, mentoría especial o presentación 1 a 1: el teacher está haciendo esa actividad.
                 'special' => $room->reject(fn (Booking $booking) => $booking->kind === BookingKind::Session)->map(fn (Booking $booking) => $booking->kind->label())
                     ->unique()->values()->all(),
+                // La reservación de esa actividad: clic en el encabezado para cambiarla (se equivocaron al elegirla).
+                'special_booking_id' => $room->first(fn (Booking $booking) => $booking->kind !== BookingKind::Session && $booking->canBeChanged())?->id,
             ])->values());
 
         // Teachers disponibles a esa hora que aún no tienen alumnos (salen en amarillo).
@@ -696,7 +731,9 @@ class AgendaDay extends Component
             ->groupBy('schedule_slot_id');
         $rooms = TeacherAvailability::query()->whereDate('date', $this->date)->whereNotNull('coordinator_session_id')->with('classroom')->get()
             ->keyBy('coordinator_session_id');
-        $loads = $roomCells->keys()->merge($loads->keys())->merge($assigned->keys())->unique()->mapWithKeys(function (int $slotId) use ($loads, $roomCells, $placed, $assigned, $rooms): array {
+        // Los demás teachers de la hora (sin grupo de práctica): los que dan un club y los programados sin aula.
+        $others = $this->otherTeachersOfTheDay();
+        $loads = $roomCells->keys()->merge($loads->keys())->merge($assigned->keys())->merge($others->keys())->unique()->mapWithKeys(function (int $slotId) use ($loads, $roomCells, $placed, $assigned, $rooms, $others): array {
             $here = $placed->where('schedule_slot_id', $slotId);
             $idle = ($roomCells[$slotId] ?? collect())->reject(fn (TeacherAvailability $cell) => $cell->classroom?->is_virtual
                 ? $here->contains(fn (Booking $booking) => $booking->teacher_availability_id === null && $booking->classroom_id === $cell->classroom_id)
@@ -706,9 +743,12 @@ class AgendaDay extends Component
 
             $busy = collect($assigned->get($slotId, []))->map(fn (CoordinatorSession $session) => ['room' => (string) $rooms->get($session->id)?->classroom?->name,
                 'virtual' => (bool) $rooms->get($session->id)?->classroom?->is_virtual, 'hybrid' => false, 'teacher' => $session->teacher?->panelName() ?? '—',
-                'total' => 0, 'idle' => false, 'activity' => $session->activity?->name, 'session_id' => $session->id]);
+                'teacher_id' => $session->teacher_id, 'total' => 0, 'idle' => false, 'activity' => $session->activity?->name, 'session_id' => $session->id]);
 
-            return [$slotId => collect($loads->get($slotId, []))->concat($idle)->concat($busy)
+            $chips = collect($loads->get($slotId, []))->concat($idle)->concat($busy);
+            $shown = $chips->pluck('teacher_id')->filter()->all();
+
+            return [$slotId => $chips->concat(collect($others->get($slotId, []))->reject(fn (array $chip) => in_array($chip['teacher_id'], $shown, true)))
                 ->sortBy(fn (array $room) => ($room['virtual'] ? '1' : '0').sprintf('%05d', (int) $room['room']).$room['room'])->values()->all()];
         });
 

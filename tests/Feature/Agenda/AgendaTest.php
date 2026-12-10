@@ -305,6 +305,11 @@ class AgendaTest extends TestCase
         // En el encabezado de las 9, el recuadro del teacher dice que está en entrega de material.
         $loads = collect(Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->instance()->bookings->firstWhere('slot.id', $this->slots[9]->id)['loads']);
         $this->assertSame([[__('agenda.kinds.material')]], $loads->where('idle', false)->pluck('special')->values()->all());
+        // Se equivocaron al elegirla: el recuadro abre esa reservación para cambiarla.
+        $material = Booking::where('student_id', $ana->id)->sole();
+        $this->assertSame([$material->id], $loads->where('idle', false)->pluck('special_booking_id')->values()->all());
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertSeeHtml('wire:click="editBooking('.$material->id.')"')
+            ->call('editBooking', $material->id)->assertSet('editingId', $material->id);
         $this->receptionBooks($ana, 10)->assertDispatched('toast', type: 'error', message: __('agenda.validation.daily_limit_special', ['hours' => 1]));
 
         // No cuenta: además de la entrega reserva su práctica.
@@ -909,6 +914,28 @@ class AgendaTest extends TestCase
         $booking = Booking::where('student_id', $student->id)->sole();
         $this->assertFalse($booking->is_waitlist);
         $this->assertSame($melissa->id, $booking->teacher_id);
+    }
+
+    public function test_an_online_student_gets_a_seat_when_every_room_has_three_in_person_students(): void
+    {
+        $this->school->update(['session_capacity' => 5]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        foreach ([$melissa, $dulce] as $teacher) {
+            foreach (range(1, 3) as $i) {
+                $this->seat($this->student(), $teacher, 1);
+            }
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+        $student = $this->student();
+
+        // Se ofrece en línea y, al agendar, un presencial pasa a la otra aula (4) y la suya queda 2 presenciales + 1 en línea.
+        $options = collect(Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('openSlot', self::MONDAY, $this->slots[9]->id)
+            ->call('pickStudent', $student->id)->get('options')[0]['options'])->where('kind', 'session')->pluck('modality')->all();
+        $this->assertContains('online', $options);
+        $this->receptionBooks($student, 9, 'session', 'online')->assertDispatched('toast', type: 'success');
+
+        $this->assertSame([3, 4], Booking::all()->countBy('teacher_id')->sort()->values()->all());
+        $this->assertFalse(Booking::where('student_id', $student->id)->sole()->is_waitlist);
     }
 
     public function test_without_virtual_classrooms_online_practice_joins_a_class_as_hybrid(): void
@@ -1948,6 +1975,76 @@ class AgendaTest extends TestCase
             ->assertDontSee(__('agenda.weights.weight'))->assertDontSee(__('agenda.weights.loads'))->assertSee('(híbrida, en línea)')
             ->assertDontSee(__('agenda.calendar'))->assertSee(__('agenda.actions.grades'));
         $this->assertSame(['MELISSA'], $page->instance()->bookings->flatMap(fn (array $group) => $group['bookings'])->map(fn (Booking $booking) => $booking->teacher->short_name)->unique()->values()->all());
+    }
+
+    public function test_the_minute_check_balances_the_hours_of_today_and_offers_the_waitlist_a_seat(): void
+    {
+        $this->weights();
+        $this->school->update(['session_capacity' => 5]);
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        // Quedó desbalanceado sin pasar por el balanceo (p. ej. al calificar se recorrieron las actividades).
+        foreach ([3, 4, 6] as $activity) {
+            $this->seat($this->student(), $melissa, $activity);
+        }
+        $waiting = Booking::create(['school_id' => $this->school->id, 'student_id' => $this->student()->id, 'date' => self::MONDAY,
+            'schedule_slot_id' => $this->slots[10]->id, 'kind' => 'session', 'modality' => 'in_person', 'status' => BookingStatus::Booked,
+            'is_waitlist' => true, 'book_id' => $this->firstLesson->book_id, 'lesson_id' => $this->firstLesson->id, 'activity_number' => 1]);
+        $this->assertSame([$melissa->id => 120], $this->loads());
+
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 08:00', 'America/Mexico_City'));
+        $this->artisan('agenda:rebalance')->assertSuccessful();
+
+        $this->assertSame([40, 80], collect($this->loads())->sort()->values()->all());
+        $waiting->refresh();
+        $this->assertFalse($waiting->is_waitlist);
+        $this->assertTrue($waiting->hasPendingOffer());
+    }
+
+    public function test_moving_a_practice_to_an_earlier_hour_puts_the_activities_of_the_day_in_order(): void
+    {
+        $this->weights();
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $eleven = ScheduleSlot::create(['school_id' => $this->school->id, 'shift_id' => $this->slots[9]->shift_id, 'number' => 3,
+            'starts_at' => '11:00:00', 'ends_at' => '12:00:00', 'is_active' => true]);
+        $cell = TeacherAvailability::create(['school_id' => $this->school->id, 'teacher_id' => $melissa->id, 'date' => self::MONDAY,
+            'schedule_slot_id' => $eleven->id, 'classroom_id' => $this->rooms[0]->id, 'is_absent' => false]);
+        $student = $this->student();
+        // Recepción reservó a las 10 la BA (A1) y a las 11 la 1P (A2), pero eran a las 9 y a las 10: pasa la de las 11 a las 9.
+        $ten = $this->seat($student, $melissa, 1, 10);
+        $late = Booking::create(['school_id' => $this->school->id, 'student_id' => $student->id, 'date' => self::MONDAY, 'schedule_slot_id' => $eleven->id,
+            'kind' => 'session', 'modality' => 'in_person', 'status' => BookingStatus::Booked, 'teacher_id' => $melissa->id, 'classroom_id' => $cell->classroom_id,
+            'teacher_availability_id' => $cell->id, 'book_id' => $this->firstLesson->book_id, 'lesson_id' => $this->firstLesson->id, 'activity_number' => 2]);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        app(AgendaService::class)->changeSlot($late, $this->slots[9], auth()->user());
+
+        // Quedan en orden: a las 9 la A1 y a las 10 la A2 (con su peso).
+        $this->assertSame([$this->slots[9]->id, 1], [$late->refresh()->schedule_slot_id, $late->activity_number]);
+        $this->assertSame(2, $ten->refresh()->activity_number);
+        $this->assertSame('activity_reordered', $ten->events()->pluck('event')->last());
+    }
+
+    public function test_the_hour_header_also_shows_the_teacher_of_a_club_and_the_one_without_a_classroom(): void
+    {
+        $this->weights();
+        $this->seat($this->student(), Teacher::where('short_name', 'MELISSA')->sole(), 1);
+        $alfonso = $this->teacher('ALFONSO', 3);
+        $room = Classroom::create(['school_id' => $this->school->id, 'name' => '7', 'capacity' => 5, 'is_club_room' => true, 'is_active' => true]);
+        $club = Club::create(['school_id' => $this->school->id, 'name' => 'Movies', 'sort_order' => 10, 'is_active' => true,
+            'codes' => [['code' => 'M12', 'levels' => [1, 2], 'color' => 1, 'is_active' => true]]]);
+        ClubSession::create(['school_id' => $this->school->id, 'club_id' => $club->id, 'code' => 'M12', 'teacher_id' => $alfonso->id,
+            'classroom_id' => $room->id, 'date' => self::MONDAY, 'schedule_slot_id' => $this->slots[9]->id, 'modality' => 'in_person']);
+        $hector = $this->teacher('HECTOR', 4);
+        TeacherAvailability::create(['school_id' => $this->school->id, 'teacher_id' => $hector->id, 'date' => self::MONDAY,
+            'schedule_slot_id' => $this->slots[9]->id, 'classroom_id' => null, 'is_absent' => false]);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY);
+        $chips = collect($page->instance()->bookings->first()['loads'])->map(fn (array $load) => [$load['room'], $load['teacher'], $load['activity'] ?? null, $load['idle']])->all();
+
+        $this->assertContains(['7', 'ALFONSO', 'Club M12', false], $chips);
+        $this->assertContains(['', 'HECTOR', null, true], $chips);
+        $page->assertSee('Club M12');
     }
 
     public function test_the_audiovisual_room_can_be_enabled_for_practice_with_five_students_at_most(): void

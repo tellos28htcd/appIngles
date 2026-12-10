@@ -229,7 +229,7 @@ final class KardexService
 
         [$reasonId, $comment] = $this->lateReason($booking, $today, $lateReasonId, $lateComment, $actor);
 
-        DB::transaction(function () use ($booking, $chosen, $actor, $reasonId, $comment): void {
+        $moved = DB::transaction(function () use ($booking, $chosen, $actor, $reasonId, $comment): array {
             foreach ($chosen as [$step, $grade, $observation]) {
                 // La presentación pendiente se califica en su mismo renglón del Kardex.
                 KardexEntry::withoutGlobalScope('school')->updateOrCreate(
@@ -244,8 +244,15 @@ final class KardexService
             }
 
             $booking->update(['ungraded_reason_id' => null, 'ungraded_comment' => null]);
-            $this->resequenceUpcoming($booking);
+
+            return $this->resequenceUpcoming($booking);
         });
+
+        // Las horas cuyas prácticas cambiaron de actividad (y de peso) se rebalancean.
+        $school = School::findOrFail($booking->school_id);
+        foreach ($moved as $item) {
+            $item->slot && app(AgendaService::class)->rebalance($school, $item->date, $item->slot, $actor);
+        }
 
         return count($chosen);
     }
@@ -371,8 +378,10 @@ final class KardexService
     /**
      * Si el teacher calificó más prácticas de las reservadas, las siguientes reservaciones del alumno (aún sin
      * calificar) se recorren a las prácticas que siguen en el Kardex.
+     *
+     * @return array<string, Booking> una por fecha y hora, de las que cambiaron de actividad
      */
-    private function resequenceUpcoming(Booking $booking): void
+    private function resequenceUpcoming(Booking $booking): array
     {
         $student = Student::withoutGlobalScope('school')->findOrFail($booking->student_id);
         $path = new ProgressPath($student->school);
@@ -387,6 +396,7 @@ final class KardexService
             ->with(['slot' => fn ($slot) => $slot->withoutGlobalScope('school'), 'student' => fn ($query) => $query->withoutGlobalScope('school')])->get()
             ->sortBy(fn (Booking $item) => $item->date->toDateString().'|'.$item->slot?->starts_at)->values();
 
+        $changed = [];
         foreach ($upcoming as $position => $item) {
             $step = $path->at($next + $position);
             if ($step === null) {
@@ -394,8 +404,11 @@ final class KardexService
             }
             if ($item->lesson_id !== $step['lesson_id'] || $item->activity_number !== $step['activity_number']) {
                 $item->update(['book_id' => $step['book_id'], 'lesson_id' => $step['lesson_id'], 'activity_number' => $step['activity_number']]);
+                $changed[$item->date->toDateString().'|'.$item->schedule_slot_id] = $item;
             }
         }
+
+        return $changed;
     }
 
     // ── Kardex del alumno ─────────────────────────────────────────
