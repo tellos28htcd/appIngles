@@ -26,7 +26,10 @@ class RebalanceAgenda extends Command
         foreach (School::query()->where('status', SchoolStatus::Active)->orderBy('id')->get() as $school) {
             // Un problema en una escuela no detiene a las demás.
             try {
-                $count += $agenda->rebalanceDay($school, CarbonImmutable::now($school->timezone ?: config('appingles.timezone'))->startOfDay());
+                $today = CarbonImmutable::now($school->timezone ?: config('appingles.timezone'))->startOfDay();
+                $count += $agenda->rebalanceDay($school, $today);
+                // Los días siguientes: a quien está en lista de espera y ya le cabe (p. ej. se subió el cupo o se agregó un teacher).
+                $count += $agenda->fillWaitlistsAfter($school, $today);
             } catch (Throwable $exception) {
                 report($exception);
             }

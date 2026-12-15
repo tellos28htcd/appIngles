@@ -517,6 +517,29 @@ final class AgendaService
     }
 
     /**
+     * Días después de $date con alumnos en lista de espera: si ya les cabe (libre o moviendo a otro alumno), se les
+     * ofrece el lugar.
+     *
+     * @return int alumnos con lugar ofrecido
+     */
+    public function fillWaitlistsAfter(School $school, CarbonInterface $date): int
+    {
+        $count = 0;
+        $hours = Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', '>', $date->toDateString())
+            ->where('is_waitlist', true)->active()->get(['date', 'schedule_slot_id'])
+            ->unique(fn (Booking $booking) => $booking->date->toDateString().'|'.$booking->schedule_slot_id);
+        $slots = ScheduleSlot::withoutGlobalScope('school')->whereIn('id', $hours->pluck('schedule_slot_id')->unique()->all())->get()->keyBy('id');
+
+        foreach ($hours as $hour) {
+            if (isset($slots[$hour->schedule_slot_id])) {
+                $count += count($this->fillFromWaitlist($school, $hour->date, $slots[$hour->schedule_slot_id], null));
+            }
+        }
+
+        return $count;
+    }
+
+    /**
      * Las prácticas reservadas del alumno (sin calificar) desde ese día quedan en el orden de su ruta según su fecha y
      * hora: p. ej. si Recepción pasa la de las 14 a las 12, la de las 12 toma la actividad que iba primero. Se rebalancean
      * las horas cuya actividad (y su peso) cambió.

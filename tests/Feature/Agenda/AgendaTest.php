@@ -61,6 +61,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\MenuSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportTesting\Testable;
@@ -936,6 +937,34 @@ class AgendaTest extends TestCase
 
         $this->assertSame([3, 4], Booking::all()->countBy('teacher_id')->sort()->values()->all());
         $this->assertFalse(Booking::where('student_id', $student->id)->sole()->is_waitlist);
+    }
+
+    public function test_an_in_person_student_takes_the_free_seat_or_one_opened_for_her_instead_of_the_waitlist(): void
+    {
+        $this->school->update(['session_capacity' => 5]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        // Ejemplo de las 16:00: Melissa híbrida llena (1 en línea + 2 presenciales); Dulce con 4 presenciales (cupo 5).
+        $this->seat($this->student(), $melissa, 1)->update(['modality' => 'online']);
+        $this->seat($this->student(), $melissa, 1);
+        $this->seat($this->student(), $melissa, 1);
+        foreach (range(1, 4) as $i) {
+            $this->seat($this->student(), $dulce, 1);
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        // Michelle entra con Dulce (le queda 1 lugar).
+        $michelle = $this->student();
+        $this->receptionBooks($michelle, 9)->assertDispatched('toast', type: 'success');
+        $this->assertSame([false, $dulce->id], [Booking::where('student_id', $michelle->id)->sole()->is_waitlist, Booking::where('student_id', $michelle->id)->sole()->teacher_id]);
+
+        // Otra alumna que no quiere practicar con Dulce: un presencial de Melissa pasa con Dulce y ella entra con Melissa.
+        Booking::where('student_id', $michelle->id)->delete();
+        $other = $this->student();
+        DB::table('student_excluded_teachers')->insert(['school_id' => $this->school->id, 'student_id' => $other->id, 'teacher_id' => $dulce->id, 'created_at' => now(), 'updated_at' => now()]);
+        $this->receptionBooks($other, 9)->assertDispatched('toast', type: 'success');
+        $booking = Booking::where('student_id', $other->id)->sole();
+        $this->assertSame([false, $melissa->id], [$booking->is_waitlist, $booking->teacher_id]);
+        $this->assertSame(5, Booking::where('teacher_id', $dulce->id)->count());
     }
 
     public function test_without_virtual_classrooms_online_practice_joins_a_class_as_hybrid(): void
@@ -1995,6 +2024,20 @@ class AgendaTest extends TestCase
         $this->artisan('agenda:rebalance')->assertSuccessful();
 
         $this->assertSame([40, 80], collect($this->loads())->sort()->values()->all());
+        $waiting->refresh();
+        $this->assertFalse($waiting->is_waitlist);
+        $this->assertTrue($waiting->hasPendingOffer());
+    }
+
+    public function test_the_minute_check_offers_a_seat_to_the_waitlist_of_the_next_days(): void
+    {
+        // Hoy es domingo; el lunes a las 10 hay lugar (p. ej. se subió el cupo) y una alumna sigue en lista de espera.
+        $waiting = Booking::create(['school_id' => $this->school->id, 'student_id' => $this->student()->id, 'date' => self::MONDAY,
+            'schedule_slot_id' => $this->slots[10]->id, 'kind' => 'session', 'modality' => 'in_person', 'status' => BookingStatus::Booked,
+            'is_waitlist' => true, 'book_id' => $this->firstLesson->book_id, 'lesson_id' => $this->firstLesson->id, 'activity_number' => 1]);
+
+        $this->artisan('agenda:rebalance')->assertSuccessful();
+
         $waiting->refresh();
         $this->assertFalse($waiting->is_waitlist);
         $this->assertTrue($waiting->hasPendingOffer());
