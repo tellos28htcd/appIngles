@@ -789,6 +789,29 @@ class AgendaTest extends TestCase
         $this->assertSame($dulce->id, Booking::where('student_id', $felix->id)->sole()->teacher_id);
     }
 
+    public function test_three_rooms_with_three_in_person_students_open_seats_for_online_ones(): void
+    {
+        $this->school->update(['session_capacity' => 5, 'online_capacity' => 3, 'hybrid_capacity' => 3, 'hybrid_max_online' => 2]);
+        $rosa = $this->teacher('ROSA', 3);
+        $room = Classroom::create(['school_id' => $this->school->id, 'name' => '3', 'capacity' => 5, 'is_active' => true]);
+        TeacherAvailability::create(['school_id' => $this->school->id, 'teacher_id' => $rosa->id, 'date' => self::MONDAY,
+            'schedule_slot_id' => $this->slots[9]->id, 'classroom_id' => $room->id, 'is_absent' => false]);
+        foreach ([Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole(), $rosa] as $teacher) {
+            foreach (range(1, 3) as $i) {
+                $this->seat($this->student(), $teacher, 1);
+            }
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+        // Por aula: presenciales y en línea, ordenadas.
+        $rooms = fn () => Booking::active()->where('is_waitlist', false)->get()->groupBy('teacher_id')
+            ->map(fn ($items) => $items->where('modality', ClubModality::InPerson)->count().'+'.$items->where('modality', ClubModality::Online)->count())->sortDesc()->values()->all();
+
+        foreach ([['4+0', '3+0', '2+1'], ['4+0', '4+0', '1+2'], ['5+0', '4+0', '0+3']] as $expected) {
+            $this->receptionBooks($this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'success');
+            $this->assertSame($expected, $rooms());
+        }
+    }
+
     public function test_the_example_at_eight_works_without_raising_the_hybrid_limits(): void
     {
         $this->school->update(['session_capacity' => 5, 'online_capacity' => 3, 'hybrid_capacity' => 3, 'hybrid_max_online' => 2]);
