@@ -22,6 +22,7 @@ use App\Livewire\Guardians\GuardianIndex;
 use App\Livewire\Kardex\GradesDay;
 use App\Livewire\Kardex\MyKardex;
 use App\Livewire\Menu\MenuManager;
+use App\Livewire\Messages\MyMessages;
 use App\Livewire\Roles\RoleEditor;
 use App\Livewire\Roles\RoleIndex;
 use App\Livewire\Schools\SchoolEditor;
@@ -73,6 +74,7 @@ Route::middleware(['auth', 'auth.session', 'active', 'menu.access'])->group(func
 
     Route::livewire('/kardex/calificaciones', GradesDay::class)->name('kardex.grades');
     Route::livewire('/mi-kardex', MyKardex::class)->name('my-kardex.index');
+    Route::livewire('/mis-mensajes', MyMessages::class)->name('messages.index');
 
     Route::livewire('/escuelas', SchoolIndex::class)->name('schools.index');
     Route::livewire('/escuelas/nueva', SchoolEditor::class)->name('schools.create');

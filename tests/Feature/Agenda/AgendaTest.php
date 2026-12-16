@@ -54,6 +54,7 @@ use App\Models\TeacherAvailability;
 use App\Models\TeacherIncident;
 use App\Models\TeacherScheduleBlock;
 use App\Models\User;
+use App\Notifications\BookingMessage;
 use App\Notifications\BookingMoved;
 use App\Notifications\WaitlistOffered;
 use App\Support\ProgressPath;
@@ -976,6 +977,40 @@ class AgendaTest extends TestCase
         $this->assertSame([2, 1], [$hybrid->first()->where('modality', ClubModality::Online)->count(), $hybrid->first()->where('modality', ClubModality::InPerson)->count()]);
         $this->assertSame([5], $rooms->reject(fn ($bookings) => $bookings->contains('modality', ClubModality::Online))->map->count()->values()->all());
         $this->assertFalse(Booking::query()->where('is_waitlist', true)->exists());
+    }
+
+    public function test_what_reception_does_with_a_booking_reaches_the_messages_of_the_student(): void
+    {
+        $this->school->update(['session_capacity' => 5]);
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $user = $this->user(Role::STUDENT);
+        $ana = $this->student($user);
+        $booking = $this->seat($ana, $melissa, 1);
+        $reception = $this->user(Role::RECEPTION);
+        $service = app(AgendaService::class);
+        $sent = fn (User $to) => $to->notifications()->where('type', BookingMessage::class)->get()->map(fn ($message) => $message->data['kind'])->all();
+
+        // Otra hora: un mensaje con cómo estaba y cómo quedó, sin ventana de aviso.
+        $booking = $service->changeSlot($booking, $this->slots[10], $reception);
+        $this->assertSame([BookingMessage::CHANGED], $sent($user));
+        $data = $user->notifications()->where('type', BookingMessage::class)->sole()->data;
+        $this->assertSame($this->slots[10]->range(), $data['hour']);
+        $this->assertStringContainsString($this->slots[9]->range(), $data['before']);
+        $this->actingAs($user);
+        Livewire::test(BookingNotices::class)->assertDontSee(__('agenda.moved.title'));
+
+        // La cancela Recepción: mensaje con el motivo. La que cancela el propio alumno no le deja mensaje.
+        $service->cancel($booking->fresh(), $this->reasons['no_show'], $reception);
+        $this->assertEqualsCanonicalizing([BookingMessage::CHANGED, BookingMessage::CANCELLED], $sent($user));
+        $service->cancel($this->seat($ana, $melissa, 1), null, $user);
+        $this->assertCount(2, $sent($user));
+
+        // La oferta que nadie contestó: un solo mensaje, "venció" (no además "se canceló").
+        $luisUser = $this->user(Role::STUDENT);
+        $offer = $this->seat($this->student($luisUser), $melissa, 1);
+        $offer->forceFill(['offer_opens_at' => now()->subMinutes(11), 'offer_expires_at' => now()->subMinute(), 'offer_notified_at' => now()->subMinutes(11), 'offer_token' => str_repeat('a', 64)])->save();
+        $this->artisan('agenda:waitlist-offers')->assertSuccessful();
+        $this->assertSame([BookingMessage::OFFER_EXPIRED], $sent($luisUser));
     }
 
     public function test_online_practice_also_goes_to_the_waitlist_and_is_offered_the_freed_seat(): void

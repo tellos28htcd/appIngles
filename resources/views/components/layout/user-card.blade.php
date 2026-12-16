@@ -17,6 +17,9 @@ $brand = $variant === 'brand';
             <span @class(['truncate text-xs', 'text-on-primary/70' => $brand, 'text-ink-500' => ! $brand])>{{ $user->role?->name }}</span>
         </div>
     </div>
+    @if (\App\Support\StudentInbox::available($user))
+        <livewire:messages.messages-link :variant="$variant" :key="'messages-link-'.$variant" />
+    @endif
     <form method="POST" action="{{ route('logout') }}">
         @csrf
         <button type="submit" @class([

@@ -10,6 +10,7 @@ use App\Models\Student;
 use App\Models\Teacher;
 use App\Models\TeacherAvailability;
 use App\Models\User;
+use App\Notifications\BookingMessage;
 use App\Notifications\WaitlistOffered;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -178,7 +179,8 @@ class WaitlistOffers
             $booking->forceFill(['offer_opens_at' => null, 'offer_expires_at' => null, 'offer_notified_at' => null, 'offer_token' => null])->save();
             $this->log($booking, $event, $user);
             $this->markNoticesRead($booking);
-            $this->agenda->cancel($booking, $this->agenda->studentCancellationReason($booking->school_id), $user);
+            $event === 'offer_expired' && app(SendBookingMessage::class)->handle($booking, BookingMessage::OFFER_EXPIRED, null);
+            $this->agenda->cancel($booking, $this->agenda->studentCancellationReason($booking->school_id), $user, message: false);
         });
     }
 

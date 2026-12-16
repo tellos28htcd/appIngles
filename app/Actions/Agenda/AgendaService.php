@@ -26,6 +26,7 @@ use App\Models\Student;
 use App\Models\Teacher;
 use App\Models\TeacherAvailability;
 use App\Models\User;
+use App\Notifications\BookingMessage;
 use App\Notifications\BookingMoved;
 use App\Support\ProgressPath;
 use App\Support\RoomBalancer;
@@ -1416,6 +1417,8 @@ final class AgendaService
 
         return DB::transaction(function () use ($booking, $classroomId, $student, $user, $fail, $school, $timezone): Booking {
             $changes = [];
+            $summary = app(SendBookingMessage::class)->summary($booking);
+            $sameStudent = $student === null || $student->id === $booking->student_id;
 
             if ($student !== null && $student->id !== $booking->student_id) {
                 abort_unless($student->school_id === $booking->school_id, 404);
@@ -1462,6 +1465,7 @@ final class AgendaService
 
             $booking->save();
             $this->log($booking, 'changed', mb_substr(implode(' · ', $changes), 0, 255), $user);
+            $sameStudent && app(SendBookingMessage::class)->handle($booking, BookingMessage::CHANGED, $user, ['before' => $summary]);
 
             return $booking;
         });
@@ -1501,6 +1505,7 @@ final class AgendaService
             $moved && $day->contains('schedule_slot_id', $target->id) && $fail('duplicate');
             $this->checkKindLimits($school, $student, CarbonImmutable::parse($booking->date->toDateString()), $kind, $day, $fail, $booking->id, $target->id);
 
+            $summary = app(SendBookingMessage::class)->summary($booking);
             $before = ($moved ? $previous?->range().' ' : '').$booking->kind->label().' '.$booking->activityLabel();
             $wasPlaced = ! $booking->is_waitlist;
             // Libera su lugar mientras se acomoda de nuevo (si no hay lugar, la transacción lo deja como estaba).
@@ -1521,6 +1526,7 @@ final class AgendaService
             $this->fillFromWaitlist($school, $booking->date, $moved && $previous ? $previous : $target, $user);
             $booking->unsetRelation('classroom')->unsetRelation('clubSession')->unsetRelation('book')->unsetRelation('lesson');
             $this->log($booking, $moved ? 'slot_changed' : 'activity_changed', mb_substr($before.' → '.($moved ? $target->range().' ' : '').$booking->kind->label().' '.$booking->activityLabel().' · '.$booking->placeLabel(), 0, 255), $user);
+            app(SendBookingMessage::class)->handle($booking, BookingMessage::CHANGED, $user, ['before' => $summary]);
 
             return $booking;
         });
@@ -1570,11 +1576,14 @@ final class AgendaService
         abort_unless($booking->status === BookingStatus::Booked && $booking->kind === BookingKind::Session && $booking->teacher_id !== null && ! $booking->is_waitlist, 422);
 
         return DB::transaction(function () use ($booking, $reason, $date, $slot, $user, $duringClass): Booking {
-            $this->cancel($booking, $reason, $user);
+            $summary = app(SendBookingMessage::class)->summary($booking);
+            $this->cancel($booking, $reason, $user, message: false);
             $student = Student::withoutGlobalScope('school')->findOrFail($booking->student_id);
             $makeup = $this->book(School::findOrFail($booking->school_id), $student, $date, $slot, BookingKind::Session, $booking->modality, null, $user,
                 byReception: true, duringClass: $duringClass, teacherId: $booking->teacher_id);
             $this->log($makeup, 'makeup', mb_substr(__('agenda.makeup.of', ['date' => $booking->date->translatedFormat('j M'), 'hour' => $booking->slot?->range()]), 0, 255), $user);
+            app(SendBookingMessage::class)->handle($makeup, BookingMessage::CHANGED, $user,
+                ['before' => $booking->date->translatedFormat('j M').' '.$summary, 'reason' => $reason?->name]);
 
             return $makeup;
         });
@@ -1607,6 +1616,7 @@ final class AgendaService
             $duplicate && $fail('duplicate');
 
             $before = $booking->loadMissing('slot')->slot;
+            $summary = app(SendBookingMessage::class)->summary($booking);
             $wasPlaced = ! $booking->is_waitlist;
             // Libera su lugar mientras se acomoda en la otra hora (si no hay lugar, la transacción lo deja como estaba).
             $booking->update(['status' => BookingStatus::Cancelled]);
@@ -1625,6 +1635,7 @@ final class AgendaService
             $this->reorderActivities($booking, $user) > 0 && $booking->refresh();
             $booking->unsetRelation('classroom');
             $this->log($booking, 'slot_changed', mb_substr($before?->range().' → '.$slot->range().' · '.$booking->placeLabel(), 0, 255), $user);
+            app(SendBookingMessage::class)->handle($booking, BookingMessage::CHANGED, $user, ['before' => $summary]);
 
             return $booking;
         });
@@ -1693,7 +1704,7 @@ final class AgendaService
      * Cancela la reservación. Si liberó un lugar en un aula, el alumno de la lista de espera de esa hora pasa solo
      * (salvo $fillWaitlist = false, cuando Recepción le pasa el lugar a uno en particular).
      */
-    public function cancel(Booking $booking, ?CancellationReason $reason, ?User $user, bool $fillWaitlist = true): void
+    public function cancel(Booking $booking, ?CancellationReason $reason, ?User $user, bool $fillWaitlist = true, bool $message = true): void
     {
         abort_if($booking->status === BookingStatus::Cancelled, 422);
 
@@ -1705,6 +1716,8 @@ final class AgendaService
         $booking->update(['status' => BookingStatus::Cancelled, 'cancellation_reason_id' => $reason?->id, 'cancelled_at' => now(),
             'offer_opens_at' => null, 'offer_expires_at' => null, 'offer_notified_at' => null, 'offer_token' => null]);
         $this->log($booking, 'cancelled', $reason?->name, $user);
+        // Si la canceló el personal, el alumno lo ve en Mis mensajes (si fue él mismo, no).
+        $message && $user !== null && app(SendBookingMessage::class)->handle($booking, BookingMessage::CANCELLED, $user, ['reason' => $reason?->name]);
 
         if ($booking->kind->usesPracticeRoom() && ! $booking->is_waitlist && $booking->slot) {
             $school = School::findOrFail($booking->school_id);

@@ -50,8 +50,11 @@
                 </div>
                 <button type="button" x-on:click="menuOpen = true" aria-controls="menu-movil" :aria-expanded="menuOpen.toString()"
                         aria-label="{{ __('layout.user_menu') }}"
-                        class="flex size-11 items-center justify-center rounded-full bg-primary-100 text-[13px] font-extrabold text-primary-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-200">
+                        class="relative flex size-11 items-center justify-center rounded-full bg-primary-100 text-[13px] font-extrabold text-primary-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-200">
                     {{ $currentUser->initials() }}
+                    @if (\App\Support\StudentInbox::available($currentUser))
+                        <livewire:messages.messages-link variant="badge" key="messages-badge" />
+                    @endif
                 </button>
             </header>
 
