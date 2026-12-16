@@ -447,7 +447,8 @@ final class AgendaService
         } while ($again);
 
         $cells = $this->sessionCells($school, $date, $slot);
-        $waits = $onlyTeacherId === null && $booking->modality === ClubModality::InPerson && $this->waitlistAllowed($school, $cells);
+        // Presencial y en línea (híbrida o virtual) esperan igual.
+        $waits = $onlyTeacherId === null && $this->waitlistAllowed($school, $cells);
 
         if (! $allowWaitlist || ! $waits) {
             return false;
@@ -1033,18 +1034,24 @@ final class AgendaService
                     'label' => __('agenda.option_session'), 'free' => 0, 'waitlist' => false, 'blocked' => __('agenda.blocked.'.$practiceBlock[0], $practiceBlock[1])];
             }
 
+            // Lleno, la práctica (presencial o en línea) admite lista de espera.
+            $canWait = $step && ! $practiceBlock && $this->waitlistAllowed($school, $cells) && $this->physicalCells($cells)->isNotEmpty();
+
             if ($freeSeats > 0) {
                 $options[] = ['kind' => BookingKind::Session->value, 'modality' => ClubModality::InPerson->value, 'club_session_id' => null,
                     'label' => __('agenda.option_session'), 'free' => $freeSeats, 'waitlist' => false];
-            } elseif ($step && ! $practiceBlock && $this->waitlistAllowed($school, $cells) && $this->physicalCells($cells)->isNotEmpty()) {
+            } elseif ($canWait) {
                 $options[] = ['kind' => BookingKind::Session->value, 'modality' => ClubModality::InPerson->value, 'club_session_id' => null,
                     'label' => __('agenda.option_session'), 'free' => 0, 'waitlist' => true];
             }
 
-            // En línea: primero híbrida en un aula física con lugar y, llenas, un aula virtual.
+            // En línea: en un aula física (híbrida) y, agotadas, en un aula virtual con teacher.
             if ($onlineSeats > 0) {
                 $options[] = ['kind' => BookingKind::Session->value, 'modality' => ClubModality::Online->value, 'club_session_id' => null,
                     'label' => __('agenda.option_session'), 'free' => $onlineSeats, 'waitlist' => false];
+            } elseif ($canWait) {
+                $options[] = ['kind' => BookingKind::Session->value, 'modality' => ClubModality::Online->value, 'club_session_id' => null,
+                    'label' => __('agenda.option_session'), 'free' => 0, 'waitlist' => true];
             }
 
             // El club de esa hora sale siempre; si no le toca (nivel, lección o lleno), deshabilitado con el motivo.
@@ -1813,12 +1820,34 @@ final class AgendaService
      */
     public function waitlistAt(Booking $booking): Collection
     {
-        return Booking::withoutGlobalScope('school')->where('school_id', $booking->school_id)->whereDate('date', $booking->date->toDateString())
+        $waitlist = Booking::withoutGlobalScope('school')->where('school_id', $booking->school_id)->whereDate('date', $booking->date->toDateString())
             ->where('schedule_slot_id', $booking->schedule_slot_id)->where('kind', BookingKind::Session)->where('is_waitlist', true)->active()
             ->whereKeyNot($booking->id)->with('student')->orderBy('created_at')->orderBy('id')->get()
             // No se le pasa el lugar a quien no quiere practicar con el teacher de esa aula.
             ->reject(fn (Booking $waiting) => $booking->teacher_id && in_array($booking->teacher_id, $this->excludedTeacherIds($waiting->student_id), true))
             ->values();
+
+        if ($waitlist->isEmpty() || ! $booking->slot) {
+            return $waitlist;
+        }
+
+        // Solo a quien cabe en esa aula sin el que sale (p. ej. uno en línea no entra a un aula con 4 presenciales).
+        $school = School::findOrFail($booking->school_id);
+        $state = $this->hourState($school, $booking->date, $booking->slot, $booking->id);
+        $key = $this->roomKeyOf($booking, $state['rooms']);
+
+        if ($key === null) {
+            return $waitlist;
+        }
+
+        $room = $state['rooms'][$key];
+        $inRoom = RoomBalancer::itemsIn($state['items'], $key);
+
+        return $waitlist->filter(function (Booking $waiting) use ($school, $room, $inRoom): bool {
+            $item = $this->itemFor($school, $waiting, $this->excludedTeacherIds($waiting->student_id));
+
+            return ! $item['online'] || RoomBalancer::fits($room, [...$inRoom, $item]);
+        })->values();
     }
 
     /**

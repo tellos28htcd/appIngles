@@ -62,7 +62,8 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
   - Se ofrecen las horas del panel con aula, sin club ni actividad de coordinación, y sin la columna "Lista de espera".
   - El aula la asigna el **balanceo por pesos** (ver abajo): la de menor carga entre las que aceptan al alumno.
   - Si todas están llenas y "Agendar en lista de espera" está activo, el alumno entra a la **lista de espera** y lo ve así en Mi agenda.
-- **Práctica en línea:** al aula de menor carga, física (híbrida) o virtual del catálogo (ver "Balanceo por pesos").
+- **Práctica en línea:** al aula física (híbrida) o virtual ya abierta de menor carga; un aula virtual vacía solo se usa si ya
+  no cabe en esas (16-dic-2026; ver "Balanceo por pesos"). Llena, entra a la **lista de espera** igual que la presencial.
 - **Club:**
   - Se ofrecen los clubs programados.
   - El nivel del alumno debe estar en la abreviatura del club.
@@ -165,7 +166,10 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
   - El aula audiovisual (marcada para clubs) nunca recibe prácticas mientras tenga esa marca.
   - Física solo presencial: el cupo por sesión de Mi Instituto.
   - Física híbrida (con alumnos en línea): máximo 3 (sin pasar el cupo por sesión) y a lo más 2 en línea.
-  - En línea (8-dic-2026): al aula de menor carga, física (queda híbrida) o virtual. Ya no se juntan los de línea en
+  - **Aula virtual vacía** (16-dic-2026): necesita teacher programado a esa hora y solo se abre cuando el alumno ya no cabe en
+    las aulas físicas (ni en otra virtual con alumnos). El equilibrio de pesos no la abre; al abrir lugar se prefiere un
+    movimiento que no la use. Ya con alumnos, entra al balanceo como las demás.
+  - En línea (8-dic-2026): al aula de menor carga, física (queda híbrida) o virtual con alumnos. Ya no se juntan los de línea en
     una sola híbrida: solo cuando un presencial necesita el lugar (ver "Abrir lugar").
   - (nov-2026) Se eliminó la actividad PR y la regla "uno a uno"; también las actividades 8 y 9 (DP, CE).
 - **Al agendar:** el alumno va al aula de menor carga que lo acepta; después se **rebalancea** la hora.

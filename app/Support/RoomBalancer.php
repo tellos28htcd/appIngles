@@ -15,6 +15,8 @@ namespace App\Support;
  * Reglas de un aula:
  * - Física híbrida (con alumnos en línea): hasta su cupo híbrido (sin pasar su cupo) y a lo más los de línea que permite.
  * - Física solo presencial y aula virtual: su cupo.
+ * - Un aula virtual vacía está "cerrada": se abre solo cuando el alumno ya no cabe en las físicas ni en una virtual
+ *   abierta (con alumnos). Ya abierta, entra al balanceo como las demás.
  * - Nunca con un teacher que el alumno excluyó en su expediente.
  * - Con un alumno 'exclusive', nadie más.
  * - Con un alumno 'only' (mentoría especial, entrega de material o presentación 1 a 1), solo alumnos de ese mismo tipo, hasta 'only_capacity'.
@@ -91,7 +93,8 @@ final class RoomBalancer
 
     /**
      * Aula para un alumno nuevo: entre las que lo aceptan, la de menor carga (empates al azar). El de línea entra
-     * igual a un aula física (híbrida) que a una virtual: gana la de menor carga.
+     * igual a un aula física (híbrida) que a una virtual ya abierta: gana la de menor carga. Un aula virtual vacía, solo
+     * si no cabe en ninguna de esas.
      *
      * @param  array<string, array{group: string, capacity: int, teacher_id: ?int}>  $rooms
      * @param  array<int|string, array<string, mixed>>  $items
@@ -112,6 +115,10 @@ final class RoomBalancer
             return null;
         }
 
+        // Las virtuales vacías, solo si las demás ya se agotaron.
+        $open = array_filter($candidates, fn (int $load, string $key) => ! self::isClosed($rooms[$key], self::itemsIn($items, $key)), ARRAY_FILTER_USE_BOTH);
+        $candidates = $open !== [] ? $open : $candidates;
+
         // Mentoría especial y entrega de material: primero el aula que ya es de ese tipo (así no ocupa otra aula completa).
         $same = ($item['only'] ?? null) !== null
             ? array_filter($candidates, fn (int $load, string $key) => self::itemsIn($items, $key) !== [], ARRAY_FILTER_USE_BOTH)
@@ -130,7 +137,8 @@ final class RoomBalancer
     /**
      * Sin lugar para un alumno nuevo: el movimiento (mover un alumno o intercambiar dos) que le abre lugar en una de
      * las aulas $targets, p. ej. pasar a un alumno en línea de un aula híbrida a una virtual (el aula vuelve a su cupo
-     * presencial). Entre los que sirven, el que deja las cargas más parejas con el alumno nuevo ya acomodado.
+     * presencial). Entre los que sirven, primero los que no abren un aula virtual vacía y luego el que deja las
+     * cargas más parejas con el alumno nuevo ya acomodado.
      *
      * @param  array<string, array{group: string, capacity: int, teacher_id: ?int}>  $rooms
      * @param  array<int|string, array<string, mixed>>  $items
@@ -157,9 +165,9 @@ final class RoomBalancer
                 continue;
             }
 
-            $cost = self::squares(self::loads($rooms, [...$after, '__new' => [...$item, 'room' => $key]]));
+            $cost = [(int) self::opensVirtual($rooms, $items, $changes), self::squares(self::loads($rooms, [...$after, '__new' => [...$item, 'room' => $key]])), count($changes)];
 
-            if ($bestCost === null || $cost < $bestCost || ($cost === $bestCost && count($changes) < count($best))) {
+            if ($bestCost === null || $cost < $bestCost) {
                 [$best, $bestCost] = [$changes, $cost];
             }
         }
@@ -179,9 +187,38 @@ final class RoomBalancer
     }
 
     /**
+     * Aula virtual sin alumnos: no se usa mientras quepan en las demás.
+     *
+     * @param  array{group: string, capacity: int, teacher_id: ?int}  $room
+     * @param  list<array<string, mixed>>  $items
+     */
+    private static function isClosed(array $room, array $items): bool
+    {
+        return $room['group'] === 'virtual' && $items === [];
+    }
+
+    /**
+     * ¿El movimiento abre un aula virtual vacía?
+     *
+     * @param  array<string, array<string, mixed>>  $rooms
+     * @param  array<int|string, array<string, mixed>>  $items
+     * @param  array<int|string, string>  $changes
+     */
+    private static function opensVirtual(array $rooms, array $items, array $changes): bool
+    {
+        foreach ($changes as $room) {
+            if (self::isClosed($rooms[$room], self::itemsIn($items, $room))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Reacomoda a los alumnos que se pueden mover para que las cargas de todos los teachers de la hora (aulas
      * físicas, híbridas y virtuales juntas) queden lo más parejas posible. El de línea puede pasar de un aula
-     * híbrida a una virtual y al revés; el presencial, solo entre aulas físicas. Mueve o intercambia alumnos
+     * híbrida a una virtual ya abierta (con alumnos) y al revés; el presencial, solo entre aulas físicas. Mueve o intercambia alumnos
      * mientras baje la suma de los cuadrados de las cargas (con la misma suma, si quita aulas híbridas).
      *
      * @param  array<string, array{group: string, capacity: int, teacher_id: ?int}>  $rooms
@@ -252,7 +289,8 @@ final class RoomBalancer
             $after = self::apply($items, $changes);
             $score = [$squares - self::squares(self::loads($rooms, $after)), $hybrids - self::hybridCount($rooms, $after)];
 
-            if (self::better($score, $bestScore) && self::valid($rooms, $after, $changes, $items)) {
+            // Equilibrar no abre un aula virtual vacía.
+            if (self::better($score, $bestScore) && ! self::opensVirtual($rooms, $items, $changes) && self::valid($rooms, $after, $changes, $items)) {
                 [$best, $bestScore] = [$changes, $score];
             }
         }

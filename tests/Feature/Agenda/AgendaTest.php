@@ -978,6 +978,54 @@ class AgendaTest extends TestCase
         $this->assertFalse(Booking::query()->where('is_waitlist', true)->exists());
     }
 
+    public function test_online_practice_also_goes_to_the_waitlist_and_is_offered_the_freed_seat(): void
+    {
+        $this->school->update(['session_capacity' => 5, 'books_without_classroom' => true]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        // Sin aula virtual: Melissa con 5 presenciales y Dulce híbrida con 2 en línea (el máximo).
+        $inPerson = collect(range(1, 5))->map(fn () => $this->seat($this->student(), $melissa, 1));
+        $online = collect(range(1, 2))->map(function () use ($dulce): Booking {
+            $booking = $this->seat($this->student(), $dulce, 1);
+            $booking->update(['modality' => 'online']);
+
+            return $booking;
+        });
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student();
+
+        // En la ventana, "En línea" sale con lista de espera y Ana queda esperando en línea.
+        $options = collect(Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('create')->call('pickStudent', $ana->id)->get('options'))
+            ->firstWhere('slot.id', $this->slots[9]->id)['options'];
+        $this->assertTrue(collect($options)->where('kind', 'session')->firstWhere('modality', 'online')['waitlist']);
+        $this->receptionBooks($ana, 9, 'session', 'online')->assertDispatched('toast');
+        $waiting = Booking::where('student_id', $ana->id)->sole();
+        $this->assertSame([true, ClubModality::Online], [$waiting->is_waitlist, $waiting->modality]);
+
+        // A mano solo se le pasa el lugar de un alumno con el que quepa: no el de un aula con 4 presenciales más.
+        $service = app(AgendaService::class);
+        $this->assertFalse($service->waitlistAt($inPerson->first()->fresh())->contains('id', $waiting->id));
+        $this->assertTrue($service->waitlistAt($online->first()->fresh())->contains('id', $waiting->id));
+
+        // Cancela uno en línea: a Ana se le ofrece ese lugar.
+        $service->cancel($online->first()->fresh(), $this->reasons['no_show'], null);
+        $waiting->refresh();
+        $this->assertFalse($waiting->is_waitlist);
+        $this->assertTrue($waiting->hasPendingOffer());
+        $this->assertSame($dulce->id, $waiting->teacher_id);
+    }
+
+    public function test_without_the_waitlist_a_full_online_hour_is_still_rejected(): void
+    {
+        $this->school->update(['session_capacity' => 5, 'books_without_classroom' => false]);
+        foreach (['MELISSA', 'DULCE'] as $name) {
+            foreach (range(1, 2) as $i) {
+                $this->seat($this->student(), Teacher::where('short_name', $name)->sole(), 1)->update(['modality' => 'online']);
+            }
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+        $this->receptionBooks($this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'error', message: __('agenda.validation.full'));
+    }
+
     public function test_an_in_person_booking_moves_an_online_student_from_a_full_hybrid_room_to_the_virtual_teacher(): void
     {
         $this->school->update(['session_capacity' => 3]);

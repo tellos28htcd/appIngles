@@ -86,6 +86,25 @@ class RoomBalancerTest extends TestCase
         $this->assertSame('a', RoomBalancer::bestRoom($rooms, $items, $this->item('', 7, online: true)));
     }
 
+    public function test_an_empty_virtual_room_opens_only_when_the_other_rooms_are_full(): void
+    {
+        $rooms = ['a' => $this->room(1), 'b' => $this->room(2), 'v' => $this->room(3, 5, 'virtual')];
+        $new = $this->item('', 5, online: true);
+
+        // Las físicas pesan más, pero todavía cabe: no se abre la virtual. Equilibrar tampoco la abre.
+        $items = [1 => $this->item('a', 40, online: true), 2 => $this->item('a', 40, online: true), 3 => $this->item('b', 30, online: true)];
+        $this->assertSame('b', RoomBalancer::bestRoom($rooms, $items, $new));
+        $this->assertNotContains('v', RoomBalancer::rebalance($rooms, $items));
+
+        // Las dos híbridas con 2 en línea: ya no cabe y se abre.
+        $items[4] = $this->item('b', 30, online: true);
+        $this->assertSame('v', RoomBalancer::bestRoom($rooms, $items, $new));
+
+        // Ya abierta, entra al equilibrio de pesos.
+        $items[5] = $this->item('v', 5, online: true);
+        $this->assertContains('v', RoomBalancer::rebalance($rooms, $items));
+    }
+
     public function test_rebalance_moves_online_students_from_hybrid_rooms_to_the_virtual_teacher(): void
     {
         // Ejemplo de las 19:00: dos híbridas pesadas (2 en línea + 1 presencial) y el aula virtual con 1 alumno.
