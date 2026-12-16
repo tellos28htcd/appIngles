@@ -47,7 +47,7 @@ return [
         'accepted' => 'Aceptó el lugar ofrecido',
         'offer_declined' => 'Rechazó el lugar ofrecido',
         'offer_expired' => 'No contestó a tiempo el lugar ofrecido',
-        'activity_reordered' => 'Se acomodó su actividad en orden (cambio de hora)',
+        'activity_reordered' => 'Se acomodó su actividad en el orden de su avance',
     ],
 
     'moved' => [

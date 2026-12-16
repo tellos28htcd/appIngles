@@ -54,7 +54,7 @@ final class StudentInbox
             WaitlistPromoted::class => 'promoted',
             BookingMoved::class => 'moved',
             StudentBirthday::class => 'birthday',
-            default => in_array($data['kind'] ?? null, [BookingMessage::CANCELLED, BookingMessage::CHANGED, BookingMessage::OFFER_EXPIRED], true)
+            default => in_array($data['kind'] ?? null, [BookingMessage::CANCELLED, BookingMessage::CHANGED, BookingMessage::OFFER_EXPIRED, BookingMessage::REORDERED], true)
                 ? $data['kind'] : BookingMessage::CHANGED,
         };
 

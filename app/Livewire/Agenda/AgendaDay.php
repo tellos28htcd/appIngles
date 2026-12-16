@@ -306,14 +306,14 @@ class AgendaDay extends Component
 
             try {
                 $makeup = $agenda->cancelWithMakeup($booking, $this->reasons()->find($this->reasonId), CarbonImmutable::parse($this->makeupDate),
-                    ScheduleSlot::query()->findOrFail($this->makeupSlotId), auth()->user(), $this->duringClass());
+                    ScheduleSlot::query()->findOrFail($this->makeupSlotId), auth()->user(), $this->duringClass(), $others->modelKeys());
             } catch (ValidationException $exception) {
                 $this->dispatch('toast', type: 'error', message: collect($exception->errors())->flatten()->first());
 
                 return;
             }
 
-            $others->each(fn (Booking $other) => $agenda->cancel($other, $this->reasons()->find($this->reasonId), auth()->user()));
+            $others->each(fn (Booking $other) => $agenda->cancel($other, $this->reasons()->find($this->reasonId), auth()->user(), quiet: $others->modelKeys()));
             $this->cancellingId = null;
             unset($this->bookings, $this->proposals);
             $this->dispatch('toast', type: 'success', message: __('agenda.makeup.done', ['date' => $makeup->date->translatedFormat('l j \d\e F'),
@@ -322,8 +322,8 @@ class AgendaDay extends Component
             return;
         }
 
-        $agenda->cancel($booking, $this->reasons()->find($this->reasonId), auth()->user());
-        $others->each(fn (Booking $other) => $agenda->cancel($other, $this->reasons()->find($this->reasonId), auth()->user()));
+        $agenda->cancel($booking, $this->reasons()->find($this->reasonId), auth()->user(), quiet: $others->modelKeys());
+        $others->each(fn (Booking $other) => $agenda->cancel($other, $this->reasons()->find($this->reasonId), auth()->user(), quiet: $others->modelKeys()));
 
         $this->cancellingId = null;
         unset($this->bookings, $this->proposals);

@@ -16,6 +16,7 @@ Bandeja de solo lectura con todos los avisos que recibe el alumno. Ruta `/mis-me
 | Cumpleaños | `StudentBirthday` | Ventana (correo según configuración) |
 | Se canceló tu clase (con motivo) | `BookingMessage` `cancelled`, si la cancela el personal | Solo bandeja |
 | Cambió tu clase (cómo estaba y cómo quedó) | `BookingMessage` `changed`: hora, aula, modalidad, actividad o reposición | Solo bandeja |
+| Cambió la actividad de tu clase (la de antes y la nueva) | `BookingMessage` `reordered`: misma hora, actividad recorrida para no saltarse el avance | Solo bandeja |
 | Venció el lugar que te ofrecimos | `BookingMessage` `offer_expired` | Solo bandeja |
 
 Para un aviso nuevo: agregar su clase a `StudentInbox::TYPES` y su texto en `lang/es/messages.php`.

@@ -27,7 +27,7 @@ class SendBookingMessage
             'booking_id' => $booking->id,
             'date' => $booking->date->toDateString(),
             'hour' => (string) ScheduleSlot::withoutGlobalScope('school')->find($booking->schedule_slot_id)?->range(),
-            'activity' => $booking->kind->label(),
+            'activity' => $this->activity($booking),
             'modality' => $booking->modality->label(),
             'place' => $booking->placeLabel(),
             'teacher' => (string) Teacher::withoutGlobalScope('school')->find($booking->teacher_id)?->panelName(),
@@ -35,12 +35,21 @@ class SendBookingMessage
         ]));
     }
 
-    /** "16:00 – 17:00 · Práctica · Presencial · Aula 4": cómo estaba la reservación antes de un cambio. */
+    /** "16:00 – 17:00 · Práctica L1-L1-A3-M · Presencial · Aula 4": cómo estaba la reservación antes de un cambio. */
     public function summary(Booking $booking): string
     {
         return implode(' · ', array_filter([
             ScheduleSlot::withoutGlobalScope('school')->find($booking->schedule_slot_id)?->range(),
-            $booking->kind->label(), $booking->modality->label(), $booking->loadMissing('classroom')->placeLabel(),
+            $this->activity($booking), $booking->modality->label(), $booking->loadMissing('classroom')->placeLabel(),
         ]));
+    }
+
+    /** Tipo de clase; la práctica, con la actividad que lleva hoy en la base (pudo recorrerse). */
+    private function activity(Booking $booking): string
+    {
+        $current = $booking->kind->isPractice() ? Booking::withoutGlobalScope('school')
+            ->with(['book' => fn ($query) => $query->withoutGlobalScope('school'), 'lesson' => fn ($query) => $query->withoutGlobalScope('school')])->find($booking->id) : null;
+
+        return $current?->lesson_id !== null && $current->kind->isPractice() ? $booking->kind->label().' '.$current->activityLabel() : $booking->kind->label();
     }
 }

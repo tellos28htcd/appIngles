@@ -20,6 +20,7 @@ return [
         'moved' => ['title' => 'Cambiamos tu aula', 'body' => 'Tu clase sigue a la misma fecha y hora, pero en otra aula.'],
         'cancelled' => ['title' => 'Se canceló tu clase', 'body' => 'Tu reservación quedó cancelada. Si tienes dudas, pregunta en Recepción.'],
         'changed' => ['title' => 'Cambió tu clase', 'body' => 'Recepción cambió tu reservación. Así quedó:'],
+        'reordered' => ['title' => 'Cambió la actividad de tu clase', 'body' => 'Tu clase sigue a la misma fecha y hora. Cambiamos su actividad para que no te saltes ninguna. Así quedó:'],
         'offer_expired' => ['title' => 'Venció el lugar que te ofrecimos', 'body' => 'No recibimos tu respuesta a tiempo: tu reservación se canceló y el lugar pasó al siguiente de la lista.'],
     ],
 ];

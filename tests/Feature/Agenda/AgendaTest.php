@@ -2248,6 +2248,144 @@ class AgendaTest extends TestCase
         $this->assertSame('activity_reordered', $ten->events()->pluck('event')->last());
     }
 
+    /** Las prácticas reservadas del alumno: hora => actividad. @return array<int, int> */
+    private function activitiesByHour(Student $student): array
+    {
+        return Booking::active()->where('student_id', $student->id)->where('kind', 'session')->get()
+            ->mapWithKeys(fn (Booking $booking) => [(int) collect($this->slots)->search(fn (ScheduleSlot $slot) => $slot->id === $booking->schedule_slot_id) => $booking->activity_number])
+            ->sortKeys()->all();
+    }
+
+    public function test_removing_a_practice_never_skips_an_activity_of_the_student(): void
+    {
+        $this->weights();
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $service = app(AgendaService::class);
+        $reception = $this->user(Role::RECEPTION);
+        $this->actingAs($reception);
+        $pair = function () use ($melissa): array {
+            $student = $this->student();
+
+            return [$student, $this->seat($student, $melissa, 3, 9), $this->seat($student, $melissa, 4, 10)];
+        };
+
+        // Cancela la A3 de las 9: la de las 10 toma la A3 (no se la salta) y la que sigue es la A4.
+        [$ana, $first] = $pair();
+        $service->cancel($first, $this->reasons['no_show'], $reception);
+        $this->assertSame([10 => 3], $this->activitiesByHour($ana));
+        $this->assertSame(4, $service->nextActivity($ana)['activity_number']);
+
+        // Cancela la A4: la A3 se queda.
+        [$luis, , $second] = $pair();
+        $service->cancel($second, $this->reasons['no_show'], $reception);
+        $this->assertSame([9 => 3], $this->activitiesByHour($luis));
+
+        // Cancela las dos a la vez (instancias ya cargadas): no queda nada apartado.
+        [$eva, $first, $second] = $pair();
+        $service->cancel($first, $this->reasons['no_show'], $reception);
+        $service->cancel($second, $this->reasons['no_show'], $reception);
+        $this->assertSame([], $this->activitiesByHour($eva));
+        Booking::query()->delete();
+
+        // De presencial a en línea conserva la A3; a club, la de las 10 toma la A3.
+        [$sofia, $first] = $pair();
+        $first = $service->changeActivity($first, BookingKind::Session, ClubModality::Online, null, $reception);
+        $this->assertSame([9 => 3, 10 => 4], $this->activitiesByHour($sofia));
+        $club = $this->clubSession(9);
+        $service->changeActivity($first, BookingKind::Club, ClubModality::InPerson, $club->id, $reception);
+        $this->assertSame([10 => 3], $this->activitiesByHour($sofia));
+    }
+
+    public function test_the_student_gets_a_message_when_the_activity_of_another_practice_is_reordered(): void
+    {
+        $this->weights();
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $service = app(AgendaService::class);
+        $user = $this->user(Role::STUDENT);
+        $ana = $this->student($user);
+        $reception = $this->user(Role::RECEPTION);
+        $this->actingAs($reception);
+        $messages = fn (string $kind) => $user->notifications()->where('type', BookingMessage::class)->get()->filter(fn ($message) => $message->data['kind'] === $kind)->values();
+
+        // La cancela el propio alumno: no hay mensaje de cancelada, pero sí de que la otra cambió de actividad.
+        $first = $this->seat($ana, $melissa, 3, 9);
+        $second = $this->seat($ana, $melissa, 4, 10);
+        $service->cancel($first, null, $user);
+        $this->assertCount(0, $messages(BookingMessage::CANCELLED));
+        $message = $messages(BookingMessage::REORDERED)->sole()->data;
+        $this->assertSame([$second->id, $this->slots[10]->range()], [$message['booking_id'], $message['hour']]);
+        $this->assertStringContainsString('A3', $message['activity']);
+        $this->assertStringContainsString('A4', $message['before']);
+        $this->actingAs($user)->get(route('messages.index'))->assertOk()->assertSee(__('messages.kinds.reordered.title'));
+
+        // Recepción cancela dos a la vez: solo los mensajes de canceladas, no el de una actividad que ya no tendrá.
+        $user->notifications()->delete();
+        $this->actingAs($reception);
+        $third = $this->seat($ana, $melissa, 2, 9);
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('confirmCancel', $third->id)
+            ->set('alsoCancelIds', [$second->id])->set('reasonId', $this->reasons['notice']->id)->call('cancel');
+        $this->assertSame([], $this->activitiesByHour($ana));
+        $this->assertCount(2, $messages(BookingMessage::CANCELLED));
+        $this->assertCount(0, $messages(BookingMessage::REORDERED));
+    }
+
+    public function test_a_makeup_after_another_practice_keeps_the_order_of_the_progress(): void
+    {
+        $this->weights();
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $noon = ScheduleSlot::create(['school_id' => $this->school->id, 'shift_id' => $this->slots[9]->shift_id, 'number' => 4,
+            'starts_at' => '12:00:00', 'ends_at' => '13:00:00', 'is_active' => true]);
+        TeacherAvailability::create(['school_id' => $this->school->id, 'teacher_id' => $melissa->id, 'date' => self::MONDAY,
+            'schedule_slot_id' => $noon->id, 'classroom_id' => $this->rooms[0]->id, 'is_absent' => false]);
+        $this->slots[12] = $noon;
+        $ana = $this->student();
+        $first = $this->seat($ana, $melissa, 3, 9);
+        $this->seat($ana, $melissa, 4, 10);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        // La A3 de las 9 se repone a las 12: a las 10 va la A3 y en la reposición la A4.
+        app(AgendaService::class)->cancelWithMakeup($first, $this->reasons['notice'], CarbonImmutable::parse(self::MONDAY), $noon, auth()->user());
+
+        $this->assertSame([10 => 3, 12 => 4], $this->activitiesByHour($ana));
+    }
+
+    public function test_booking_before_another_practice_keeps_the_order_and_attended_ones_are_not_touched(): void
+    {
+        $this->weights();
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $service = app(AgendaService::class);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        // Ya tiene la A3 a las 10 y reserva a las 9: a las 9 va la A3 y a las 10 la A4.
+        $ana = $this->student();
+        $this->seat($ana, $melissa, 3, 10);
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        $this->assertSame([9 => 3, 10 => 4], $this->activitiesByHour($ana));
+
+        // La que ya tiene asistencia conserva su actividad aunque se cancele una anterior.
+        $luis = $this->student();
+        $first = $this->seat($luis, $melissa, 3, 9);
+        $this->seat($luis, $melissa, 4, 10)->update(['status' => BookingStatus::Attended]);
+        $service->cancel($first, $this->reasons['no_show'], auth()->user());
+        $this->assertSame([10 => 4], $this->activitiesByHour($luis));
+    }
+
+    public function test_correcting_the_student_keeps_the_progress_of_both(): void
+    {
+        $this->weights();
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        [$ana, $luis] = [$this->student(), $this->student()];
+        $wrong = $this->seat($ana, $melissa, 3, 9);
+        $this->seat($ana, $melissa, 4, 10);
+        $this->seat($luis, $melissa, 1, 10);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        app(AgendaService::class)->change($wrong, null, $luis, auth()->user());
+
+        $this->assertSame([10 => 3], $this->activitiesByHour($ana));
+        $this->assertSame([9 => 1, 10 => 2], $this->activitiesByHour($luis));
+    }
+
     public function test_the_hour_header_also_shows_the_teacher_of_a_club_and_the_one_without_a_classroom(): void
     {
         $this->weights();

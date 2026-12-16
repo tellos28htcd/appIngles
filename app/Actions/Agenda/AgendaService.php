@@ -555,29 +555,38 @@ final class AgendaService
     }
 
     /**
-     * Las prácticas reservadas del alumno (sin calificar) desde ese día quedan en el orden de su ruta según su fecha y
-     * hora: p. ej. si Recepción pasa la de las 14 a las 12, la de las 12 toma la actividad que iba primero. Se rebalancean
-     * las horas cuya actividad (y su peso) cambió.
+     * Las prácticas reservadas del alumno (sin asistencia, sin calificar y que no han terminado) quedan en el orden de su
+     * ruta según su fecha y hora, y sin huecos: p. ej. con A3 y A4 reservadas, si la A3 pasa para más tarde, la otra toma
+     * la A3; si la A3 se cancela o pasa a club ($freed), la que queda toma la A3. Se rebalancean las horas cuya actividad
+     * (y su peso) cambió.
      *
+     * @param  array{0: ?int, 1: ?int}|null  $freed  lección y actividad de la práctica que dejó (cancelada o cambiada)
+     * @param  list<int>  $quiet  reservaciones sin mensaje propio (la que se está cambiando o las que se van a cancelar)
      * @return int reservaciones con otra actividad
      */
-    public function reorderActivities(Booking $booking, ?User $user): int
+    public function reorderActivities(School $school, int $studentId, ?User $user, ?array $freed = null, array $quiet = []): int
     {
-        $school = School::findOrFail($booking->school_id);
         $path = new ProgressPath($school);
-        $bookings = Booking::withoutGlobalScope('school')->where('student_id', $booking->student_id)->active()->where('kind', BookingKind::Session)
+        $bookings = Booking::withoutGlobalScope('school')->where('student_id', $studentId)->where('status', BookingStatus::Booked)->where('kind', BookingKind::Session)
             ->whereNotNull('lesson_id')->whereNull('ungraded_reason_id')->whereDoesntHave('kardexEntries')
-            ->whereDate('date', '>=', $booking->date->toDateString())
+            ->whereDate('date', '>=', CarbonImmutable::now($school->timezone ?: config('appingles.timezone'))->toDateString())
             ->with(['slot' => fn ($query) => $query->withoutGlobalScope('school'), 'student' => fn ($query) => $query->withoutGlobalScope('school')])->get()
-            ->sortBy(fn (Booking $item) => $item->date->toDateString().'|'.$item->slot?->starts_at)->values();
+            ->filter(fn (Booking $item) => $item->slot && $this->isFuture($school, $item->date, $item->slot, duringClass: true))
+            ->sortBy(fn (Booking $item) => $item->date->toDateString().'|'.$item->slot->starts_at)->values();
         $indices = $bookings->map(fn (Booking $item) => $path->nearestIndex($item->lesson_id, $item->activity_number, before: true));
 
-        if ($indices->containsStrict(null)) {
+        if ($bookings->isEmpty() || $indices->containsStrict(null)) {
             return 0;
+        }
+
+        $freedIndex = $freed !== null ? $path->nearestIndex($freed[0], $freed[1], before: true) : null;
+        if ($freedIndex !== null && $this->activityIsPending($studentId, $path, $freedIndex)) {
+            $indices->push($freedIndex);
         }
 
         $sorted = $indices->sort()->values();
         $changed = [];
+        $before = [];
 
         foreach ($bookings as $position => $item) {
             $step = $path->at($sorted[$position]);
@@ -588,14 +597,48 @@ final class AgendaService
 
             $item->update(['book_id' => $step['book_id'], 'lesson_id' => $step['lesson_id'], 'activity_number' => $step['activity_number']]);
             $this->log($item, 'activity_reordered', $step['label'], $user);
+            $before[$item->id] = $path->at($indices[$position])['label'] ?? '';
             $changed[$item->date->toDateString().'|'.$item->schedule_slot_id] = $item;
         }
 
         foreach ($changed as $item) {
-            $item->slot && $this->rebalance($school, $item->date, $item->slot, $user);
+            $this->rebalance($school, $item->date, $item->slot, $user);
+        }
+
+        // El alumno lo ve en Mis mensajes, aunque el cambio venga de algo que hizo él (no siempre nota que se recorrió).
+        foreach ($changed as $item) {
+            in_array($item->id, $quiet, true) || app(SendBookingMessage::class)->handle($item->refresh(), BookingMessage::REORDERED, null, ['before' => $before[$item->id]]);
         }
 
         return count($changed);
+    }
+
+    /** ¿Al alumno le falta esa actividad? No si ya la calificó (o va más adelante) ni si otra reservación activa ya la lleva. */
+    private function activityIsPending(int $studentId, ProgressPath $path, int $index): bool
+    {
+        $graded = KardexEntry::withoutGlobalScope('school')->where('student_id', $studentId)->where('kind', BookingKind::Session)
+            ->whereNotNull('lesson_id')->get(['lesson_id', 'activity_number'])
+            ->map(fn (KardexEntry $entry) => $path->nearestIndex($entry->lesson_id, $entry->activity_number, before: true))->filter(fn ($item) => $item !== null)->max();
+
+        if ($graded !== null && $index <= $graded) {
+            return false;
+        }
+
+        return Booking::withoutGlobalScope('school')->where('student_id', $studentId)->active()->whereNull('ungraded_reason_id')
+            ->whereIn('kind', [BookingKind::Session, ...PresentationService::KINDS])->whereNotNull('lesson_id')->get(['lesson_id', 'activity_number'])
+            ->doesntContain(fn (Booking $item) => $path->nearestIndex($item->lesson_id, $item->activity_number, before: true) === $index);
+    }
+
+    /**
+     * Lección y actividad que lleva hoy una práctica (leídas de la base: al cancelar varias, la anterior pudo recorrerla).
+     *
+     * @return array{0: ?int, 1: ?int}|null null si no es práctica
+     */
+    private function practiceOf(Booking $booking): ?array
+    {
+        $current = Booking::withoutGlobalScope('school')->whereKey($booking->id)->first(['id', 'kind', 'lesson_id', 'activity_number']);
+
+        return $current?->kind === BookingKind::Session && $current->lesson_id !== null ? [$current->lesson_id, $current->activity_number] : null;
     }
 
     /**
@@ -1184,6 +1227,10 @@ final class AgendaService
             if ($kind->usesPracticeRoom() && ! $booking->is_waitlist && $this->rebalance($school, $date, $slot, $user, quiet: [$booking->id]) > 0) {
                 $booking->refresh();
             }
+            // Si ya tenía prácticas más adelante, quedan en el orden de su avance.
+            if ($kind->isPractice() && $this->reorderActivities($school, $student->id, $user, quiet: [$booking->id]) > 0) {
+                $booking->refresh();
+            }
 
             $this->log($booking, $booking->is_waitlist ? 'waitlisted' : 'booked', $booking->placeLabel(), $user);
 
@@ -1419,6 +1466,8 @@ final class AgendaService
             $changes = [];
             $summary = app(SendBookingMessage::class)->summary($booking);
             $sameStudent = $student === null || $student->id === $booking->student_id;
+            $previousStudentId = $booking->student_id;
+            $practice = $sameStudent ? null : $this->practiceOf($booking);
 
             if ($student !== null && $student->id !== $booking->student_id) {
                 abort_unless($student->school_id === $booking->school_id, 404);
@@ -1465,6 +1514,10 @@ final class AgendaService
 
             $booking->save();
             $this->log($booking, 'changed', mb_substr(implode(' · ', $changes), 0, 255), $user);
+            if ($practice !== null) {
+                $this->reorderActivities($school, $previousStudentId, $user, $practice);
+                $this->reorderActivities($school, $booking->student_id, $user, quiet: [$booking->id]) > 0 && $booking->refresh();
+            }
             $sameStudent && app(SendBookingMessage::class)->handle($booking, BookingMessage::CHANGED, $user, ['before' => $summary]);
 
             return $booking;
@@ -1506,6 +1559,7 @@ final class AgendaService
             $this->checkKindLimits($school, $student, CarbonImmutable::parse($booking->date->toDateString()), $kind, $day, $fail, $booking->id, $target->id);
 
             $summary = app(SendBookingMessage::class)->summary($booking);
+            $practice = $this->practiceOf($booking);
             $before = ($moved ? $previous?->range().' ' : '').$booking->kind->label().' '.$booking->activityLabel();
             $wasPlaced = ! $booking->is_waitlist;
             // Libera su lugar mientras se acomoda de nuevo (si no hay lugar, la transacción lo deja como estaba).
@@ -1524,6 +1578,10 @@ final class AgendaService
                 $this->rebalance($school, $booking->date, $previous, $user);
             }
             $this->fillFromWaitlist($school, $booking->date, $moved && $previous ? $previous : $target, $user);
+            // La práctica que llevaba no se salta: la toma su siguiente reservación (o esta misma, si sigue en práctica).
+            if (($practice !== null || $kind->isPractice()) && $this->reorderActivities($school, $student->id, $user, $practice, [$booking->id]) > 0) {
+                $booking->refresh();
+            }
             $booking->unsetRelation('classroom')->unsetRelation('clubSession')->unsetRelation('book')->unsetRelation('lesson');
             $this->log($booking, $moved ? 'slot_changed' : 'activity_changed', mb_substr($before.' → '.($moved ? $target->range().' ' : '').$booking->kind->label().' '.$booking->activityLabel().' · '.$booking->placeLabel(), 0, 255), $user);
             app(SendBookingMessage::class)->handle($booking, BookingMessage::CHANGED, $user, ['before' => $summary]);
@@ -1570,14 +1628,16 @@ final class AgendaService
     /**
      * El alumno cancela y se repone: se cancela con su motivo y se agenda la reposición con el mismo teacher en el día y
      * la hora elegidos (misma modalidad; no la mueve el balanceo). Si no se puede reponer, no se cancela nada.
+     *
+     * @param  list<int>  $quiet  otras reservaciones que se cancelan enseguida (sin mensaje de actividad recorrida)
      */
-    public function cancelWithMakeup(Booking $booking, ?CancellationReason $reason, CarbonImmutable $date, ScheduleSlot $slot, ?User $user, bool $duringClass = false): Booking
+    public function cancelWithMakeup(Booking $booking, ?CancellationReason $reason, CarbonImmutable $date, ScheduleSlot $slot, ?User $user, bool $duringClass = false, array $quiet = []): Booking
     {
         abort_unless($booking->status === BookingStatus::Booked && $booking->kind === BookingKind::Session && $booking->teacher_id !== null && ! $booking->is_waitlist, 422);
 
-        return DB::transaction(function () use ($booking, $reason, $date, $slot, $user, $duringClass): Booking {
+        return DB::transaction(function () use ($booking, $reason, $date, $slot, $user, $duringClass, $quiet): Booking {
             $summary = app(SendBookingMessage::class)->summary($booking);
-            $this->cancel($booking, $reason, $user, message: false);
+            $this->cancel($booking, $reason, $user, message: false, quiet: $quiet);
             $student = Student::withoutGlobalScope('school')->findOrFail($booking->student_id);
             $makeup = $this->book(School::findOrFail($booking->school_id), $student, $date, $slot, BookingKind::Session, $booking->modality, null, $user,
                 byReception: true, duringClass: $duringClass, teacherId: $booking->teacher_id);
@@ -1632,7 +1692,7 @@ final class AgendaService
                 $this->fillFromWaitlist($school, $date, $before, $user);
             }
             // Sus prácticas del día quedan en el orden de la ruta según la hora nueva (actividad y peso).
-            $this->reorderActivities($booking, $user) > 0 && $booking->refresh();
+            $this->reorderActivities($school, $booking->student_id, $user, quiet: [$booking->id]) > 0 && $booking->refresh();
             $booking->unsetRelation('classroom');
             $this->log($booking, 'slot_changed', mb_substr($before?->range().' → '.$slot->range().' · '.$booking->placeLabel(), 0, 255), $user);
             app(SendBookingMessage::class)->handle($booking, BookingMessage::CHANGED, $user, ['before' => $summary]);
@@ -1704,7 +1764,7 @@ final class AgendaService
      * Cancela la reservación. Si liberó un lugar en un aula, el alumno de la lista de espera de esa hora pasa solo
      * (salvo $fillWaitlist = false, cuando Recepción le pasa el lugar a uno en particular).
      */
-    public function cancel(Booking $booking, ?CancellationReason $reason, ?User $user, bool $fillWaitlist = true, bool $message = true): void
+    public function cancel(Booking $booking, ?CancellationReason $reason, ?User $user, bool $fillWaitlist = true, bool $message = true, array $quiet = []): void
     {
         abort_if($booking->status === BookingStatus::Cancelled, 422);
 
@@ -1713,6 +1773,7 @@ final class AgendaService
             throw ValidationException::withMessages(['booking' => __('agenda.validation.graded_cannot_cancel')]);
         }
 
+        $practice = $this->practiceOf($booking);
         $booking->update(['status' => BookingStatus::Cancelled, 'cancellation_reason_id' => $reason?->id, 'cancelled_at' => now(),
             'offer_opens_at' => null, 'offer_expires_at' => null, 'offer_notified_at' => null, 'offer_token' => null]);
         $this->log($booking, 'cancelled', $reason?->name, $user);
@@ -1727,6 +1788,9 @@ final class AgendaService
             // Se liberó un lugar en el Field Trip: pasa el primero de su lista de espera.
             $this->fillFromWaitlist(School::findOrFail($booking->school_id), $booking->date, $booking->slot, $user);
         }
+
+        // Sus otras prácticas reservadas se recorren: la que canceló no se salta.
+        $practice !== null && $this->reorderActivities(School::findOrFail($booking->school_id), $booking->student_id, $user, $practice, $quiet);
     }
 
     /**
