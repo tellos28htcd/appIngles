@@ -2346,6 +2346,31 @@ class AgendaTest extends TestCase
             ->sortKeys()->all();
     }
 
+    public function test_moving_the_second_hour_before_the_first_swaps_the_activities_and_their_weights(): void
+    {
+        $this->weights();
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        foreach ([11, 12] as $number => $hour) {
+            $this->slots[$hour] = ScheduleSlot::create(['school_id' => $this->school->id, 'shift_id' => $this->slots[9]->shift_id, 'number' => $number + 3,
+                'starts_at' => "$hour:00:00", 'ends_at' => ($hour + 1).':00:00', 'is_active' => true]);
+            TeacherAvailability::create(['school_id' => $this->school->id, 'teacher_id' => $melissa->id, 'date' => self::MONDAY,
+                'schedule_slot_id' => $this->slots[$hour]->id, 'classroom_id' => $this->rooms[0]->id, 'is_absent' => false]);
+        }
+        $ana = $this->student();
+        $this->seat($ana, $melissa, 2, 11);
+        $second = $this->seat($ana, $melissa, 3, 12);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        // Reservó A2 y A3 en dos horas seguidas y eran una hora antes: pasa la segunda a la hora anterior a la primera.
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $second->id)
+            ->set('editSlotId', $this->slots[10]->id)->call('saveChange')->assertDispatched('toast', type: 'success');
+
+        $this->assertSame([10 => 2, 11 => 3], $this->activitiesByHour($ana));
+        $service = app(AgendaService::class);
+        $this->assertSame([10, 40], Booking::active()->where('student_id', $ana->id)->with('slot')->get()->sortBy('slot.starts_at')
+            ->map(fn (Booking $booking) => $service->weightOf($this->school, $booking))->values()->all());
+    }
+
     public function test_removing_a_practice_never_skips_an_activity_of_the_student(): void
     {
         $this->weights();
