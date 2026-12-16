@@ -215,6 +215,7 @@
                                             @endif
                                             <span class="text-sm text-ink-700 tabular-nums">· {{ $booking->student?->enrollment_number }}@if ($booking->booked_by_reception) · {{ __('agenda.by_reception') }}@endif</span>
                                             @include('livewire.kardex.partials.pending-presentation', ['student' => $booking->student])
+                                            @include('livewire.kardex.partials.previous-note', ['note' => $previousNotes[$booking->id] ?? null])
                                         </td>
                                         <td class="whitespace-nowrap px-4 py-1">
                                             {{-- Práctica: solo su nombre (p. ej. L1-L1-A2-1P); el club lleva "Club". --}}

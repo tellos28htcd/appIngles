@@ -4,6 +4,7 @@ namespace App\Livewire\Agenda;
 
 use App\Actions\Agenda\AgendaService;
 use App\Actions\Coordination\ScheduleCoordinatorHour;
+use App\Actions\Kardex\KardexService;
 use App\Actions\Kardex\PresentationService;
 use App\Actions\Teachers\AvailabilityPlanner;
 use App\Enums\AttendanceEffect;
@@ -843,6 +844,7 @@ class AgendaDay extends Component
         $classrooms = Classroom::query()->ofCatalog($school->id)->orderByRaw('CAST(name AS UNSIGNED)')->orderBy('name')->get(['id', 'name']);
 
         return view('livewire.agenda.agenda-day', [
+            'previousNotes' => app(KardexService::class)->previousNotes($this->bookings->flatMap(fn (array $group) => $group['bookings'])),
             'filterSlots' => $dayBookings->pluck('slot')->filter()->unique('id')->sortBy('starts_at')->mapWithKeys(fn (ScheduleSlot $slot) => [$slot->id => $slot->range()])->all(),
             'filterRooms' => $dayBookings->pluck('classroom')->filter()->unique('id')->sortBy(fn (Classroom $room) => sprintf('%05d', (int) $room->name).$room->name)
                 ->mapWithKeys(fn (Classroom $room) => [$room->id => $room->name])->all(),

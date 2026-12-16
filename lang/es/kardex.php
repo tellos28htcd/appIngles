@@ -45,6 +45,8 @@ return [
     'too_old' => 'Solo se califica hasta :days días después de la práctica.',
     'not_attended' => 'Primero registra en la Agenda que el alumno asistió; después podrás calificar.',
     'no_attendance' => 'Sin asistencia',
+    'previous_observation' => 'Observación de la clase anterior: :reason',
+    'previous_note' => 'Clase anterior sin calificar: :practice · :reason',
     'pending_option' => 'Pendiente (sigue con las siguientes)',
     'pending_short' => 'Pendiente',
     'pending_presentation' => 'Presentación pendiente',

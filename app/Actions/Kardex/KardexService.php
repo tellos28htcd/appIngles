@@ -81,7 +81,7 @@ final class KardexService
         }
 
         $last = $this->lastGradedIndex($student, $path);
-        $start = $last !== null ? $last + 1 : ($path->nearestIndex($booking->lesson_id, $booking->activity_number, before: false) ?? 0);
+        $start = $last !== null ? $last + 1 : $this->firstStep($booking, $path);
         // Con una presentación pendiente de otro libro, solo las actividades permitidas del libro nuevo.
         $blockedFrom = $this->presentations->blockedFrom($student, $path);
 
@@ -95,6 +95,15 @@ final class KardexService
         }
 
         return $steps;
+    }
+
+    /** Alumno sin nada calificado: la práctica de la reservación o, si una anterior quedó sin calificar con observación, esa. */
+    private function firstStep(Booking $booking, ProgressPath $path): int
+    {
+        return Booking::withoutGlobalScope('school')->where('student_id', $booking->student_id)->where('kind', BookingKind::Session)->active()
+            ->whereKeyNot($booking->id)->whereDate('date', '<=', $booking->date->toDateString())->whereNotNull('ungraded_reason_id')->whereNotNull('lesson_id')
+            ->get(['lesson_id', 'activity_number'])->toBase()->push($booking)
+            ->map(fn (Booking $item) => $path->nearestIndex($item->lesson_id, $item->activity_number, before: false))->filter(fn ($index) => $index !== null)->min() ?? 0;
     }
 
     /** Calificaciones activas de la escuela por tipo. @return EloquentCollection<int, Grade> */
@@ -333,6 +342,54 @@ final class KardexService
         }
 
         $booking->update(['ungraded_reason_id' => $observation->id, 'ungraded_comment' => null]);
+    }
+
+    /**
+     * La observación de la clase anterior que quedó sin calificar, para la siguiente práctica del alumno: el teacher ve
+     * en qué se quedó y por qué. Deja de salir cuando se califica esa actividad.
+     *
+     * @param  Collection<int, Booking>  $bookings  de una misma escuela, con su hora (slot) cargada
+     * @return array<int, array{practice: string, reason: string, when: string, teacher: string}> por id de reservación
+     */
+    public function previousNotes(Collection $bookings): array
+    {
+        $targets = $bookings->filter(fn (Booking $booking) => $booking->kind === BookingKind::Session && $booking->status->isActive() && ! $booking->is_waitlist);
+        if ($targets->isEmpty()) {
+            return [];
+        }
+
+        $practices = fn (array $students) => Booking::withoutGlobalScope('school')->where('school_id', $targets->first()->school_id)->whereIn('student_id', $students)
+            ->where('kind', BookingKind::Session)->active()->where('is_waitlist', false)
+            ->whereDate('date', '<=', $targets->max(fn (Booking $booking) => $booking->date->toDateString()))
+            ->with(['slot' => fn ($query) => $query->withoutGlobalScope('school')]);
+        $noted = $practices($targets->pluck('student_id')->unique()->values()->all())->whereNotNull('ungraded_reason_id')->whereDoesntHave('kardexEntries')
+            ->with(['ungradedReason' => fn ($query) => $query->withoutGlobalScope('school'), 'teacher' => fn ($query) => $query->withoutGlobalScope('school'),
+                'book' => fn ($query) => $query->withoutGlobalScope('school'), 'lesson' => fn ($query) => $query->withoutGlobalScope('school')])->get()->keyBy('id');
+        if ($noted->isEmpty()) {
+            return [];
+        }
+
+        $students = $noted->pluck('student_id')->unique()->values()->all();
+        $order = fn (Booking $booking) => $booking->date->toDateString().'|'.$booking->slot?->starts_at;
+        $history = $practices($students)->whereDate('date', '>=', $noted->min(fn (Booking $booking) => $booking->date->toDateString()))->get()->groupBy('student_id');
+        $path = new ProgressPath(School::findOrFail($targets->first()->school_id));
+        $graded = KardexEntry::withoutGlobalScope('school')->whereIn('student_id', $students)->where('kind', BookingKind::Session)->whereNotNull('lesson_id')
+            ->get(['student_id', 'lesson_id', 'activity_number'])->groupBy('student_id')
+            ->map(fn (Collection $entries) => $entries->map(fn (KardexEntry $entry) => $path->nearestIndex($entry->lesson_id, $entry->activity_number, before: true))->max());
+
+        $notes = [];
+        foreach ($targets as $booking) {
+            $previous = $history->get($booking->student_id, collect())->filter(fn (Booking $item) => $order($item) < $order($booking))->sortBy($order)->last();
+            $note = $previous !== null ? $noted->get($previous->id) : null;
+            if ($note === null || $note->ungradedReason === null
+                || ($graded->get($note->student_id) ?? -1) >= ($path->nearestIndex($note->lesson_id, $note->activity_number, before: true) ?? PHP_INT_MAX)) {
+                continue;
+            }
+            $notes[$booking->id] = ['practice' => $note->activityLabel(), 'reason' => $note->ungradedReason->name,
+                'when' => $note->date->translatedFormat('D j M').', '.$note->slot?->range(), 'teacher' => $note->teacher?->panelName() ?? '—'];
+        }
+
+        return $notes;
     }
 
     // ── Corregir (Coordinador académico / Administrador) ──────────

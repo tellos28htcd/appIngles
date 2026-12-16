@@ -47,6 +47,9 @@ Decisiones del 18-nov-2026. Primer submódulo: **Calificaciones**.
   deja "Sin calificar" y se elige una observación, se guarda la observación en la reservación
   (`bookings.ungraded_reason_id`) y la calificación sigue pendiente (el Kardex no avanza; se puede calificar después).
   Sin calificación ni observación no se guarda nada.
+- **Nota en la siguiente clase** (16-dic-2026; `KardexService::previousNotes`): la observación de una práctica sin calificar
+  sale en la **siguiente práctica** del alumno (Agenda, Calificaciones y, al calificar, en el renglón de esa actividad) con la actividad, el motivo,
+  la fecha y el teacher. Se quita al calificar esa actividad. No la ve el alumno.
 - **Fechas**: hoy o hasta **4 días antes** (`KardexService::DAYS_BACK`); un día anterior pedía motivo y comentario
   (`kardex_entries.late_reason_id`, `late_comment`); **deshabilitado por ahora** (1-dic-2026,
   `KardexService::ASKS_LATE_REASON = false`): se califica sin pedirlos. No se califica a futuro.

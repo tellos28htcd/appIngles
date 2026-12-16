@@ -213,7 +213,7 @@ class GradesDay extends Component
     /**
      * Lo de la ventana abierta: reservación, prácticas por calificar con sus calificaciones posibles y lo ya calificado.
      *
-     * @return array{booking: ?Booking, steps: list<array<string, mixed>>, options: array<int, array<int, string>>, byType: array<string, array<int, string>>, late: bool, gradable: bool, attended: bool}
+     * @return array{booking: ?Booking, note?: ?array<string, string>, steps: list<array<string, mixed>>, options: array<int, array<int, string>>, byType: array<string, array<int, string>>, late: bool, gradable: bool, attended: bool}
      */
     private function gradingData(KardexService $kardex, PresentationService $presentations): array
     {
@@ -235,6 +235,7 @@ class GradesDay extends Component
 
         return [
             'booking' => $booking,
+            'note' => $kardex->previousNotes(collect([$booking]))[$booking->id] ?? null,
             'steps' => $steps,
             'options' => collect($steps)->map(fn (array $step) => $byType[$step['type']->value] + ($canLeavePending && PresentationService::isPresentation($step)
                 ? [KardexService::PENDING => __('kardex.pending_option')] : []))->all(),
@@ -252,6 +253,7 @@ class GradesDay extends Component
         return view('livewire.kardex.grades-day', [
             'day' => CarbonImmutable::parse($this->date),
             'grading' => $this->gradingData($kardex, $presentations),
+            'previousNotes' => $kardex->previousNotes($day),
             // Observación de cada práctica: el teacher y Recepción, las del teacher; Administración y Coordinación, las del personal.
             'observationOptions' => UngradedReason::query()->observableBy(auth()->user())->orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all(),
             'reasonOptions' => UngradedReason::query()->usableBy(auth()->user())->orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all(),

@@ -4,12 +4,14 @@ namespace Tests\Feature\Kardex;
 
 use App\Actions\Agenda\AgendaService;
 use App\Actions\Kardex\KardexService;
+use App\Actions\Teachers\AvailabilityPlanner;
 use App\Enums\BookingKind;
 use App\Enums\BookingStatus;
 use App\Enums\ClubModality;
 use App\Enums\GradeType;
 use App\Enums\LessonType;
 use App\Enums\ReasonAudience;
+use App\Livewire\Agenda\AgendaDay;
 use App\Livewire\Catalogs\ActivitiesTab;
 use App\Livewire\Catalogs\StudentCatalogTab;
 use App\Livewire\Kardex\GradesDay;
@@ -334,6 +336,48 @@ class KardexGradesTest extends TestCase
         Livewire::test(GradesDay::class)->call('open', $booking->id)->assertSet('observations.0', (string) $this->reasons['Repetir']->id);
         // La práctica sigue pendiente: se le vuelve a asignar.
         $this->assertSame('L1-L1-A1-BA', app(AgendaService::class)->nextActivity($student->fresh())['label']);
+    }
+
+    public function test_the_note_of_an_ungraded_practice_shows_in_the_next_practice_until_it_is_graded(): void
+    {
+        $this->travelTo(CarbonImmutable::parse(self::TODAY.' 12:00', 'America/Mexico_City'));
+        $student = Student::factory()->create(['school_id' => $this->school->id]);
+        $seat = fn (int $hour, int $activity, Teacher $teacher) => Booking::create(['school_id' => $this->school->id, 'student_id' => $student->id, 'date' => self::TODAY,
+            'schedule_slot_id' => $this->slots[$hour]->id, 'kind' => BookingKind::Session, 'modality' => ClubModality::InPerson, 'teacher_id' => $teacher->id,
+            'classroom_id' => $this->room->id, 'is_waitlist' => false, 'status' => BookingStatus::Attended, 'book_id' => $this->book->id,
+            'lesson_id' => $this->lessons[0]->id, 'activity_number' => $activity]);
+        [$first, $next, $third] = [$seat(9, 1, $this->melissa), $seat(10, 2, $this->dulce), $seat(11, 3, $this->dulce)];
+        $kardex = app(KardexService::class);
+        $notes = fn () => $kardex->previousNotes(Booking::query()->with('slot')->get());
+        $this->assertSame([], $notes());
+
+        $this->actingAs($this->teacherUser($this->melissa));
+        Livewire::test(GradesDay::class)->call('open', $first->id)->set('observations', [(string) $this->reasons['Pendiente de completar']->id, '', ''])->call('save')->assertHasNoErrors();
+
+        // Solo en su siguiente práctica, con la actividad, el motivo y quién la dio; la ve el otro teacher.
+        $this->assertSame([$next->id], array_keys($notes()));
+        $text = __('kardex.previous_note', ['practice' => 'L1-L1-A1-BA', 'reason' => 'Pendiente de completar']);
+        $this->actingAs($this->teacherUser($this->dulce));
+        Livewire::test(GradesDay::class)->set('date', self::TODAY)->assertSee($text)->assertSee('MELISSA');
+        // Al calificar, en el renglón de esa actividad (entre la A1 y la A2 de la lista).
+        $modal = Livewire::test(GradesDay::class, ['embedded' => true])->call('open', $next->id)->assertDontSee($text);
+        $list = strstr($modal->html(), '<ol');
+        $note = strpos($list, __('kardex.previous_observation', ['reason' => 'Pendiente de completar']));
+        $this->assertNotFalse($note);
+        $this->assertTrue(strpos($list, 'L1-L1-A1-BA') < $note && $note < strpos($list, 'L1-L1-A2-1P'));
+        Livewire::test(GradesDay::class, ['embedded' => true])->call('open', $third->id)
+            ->assertDontSee($text)->assertDontSee(__('kardex.previous_observation', ['reason' => 'Pendiente de completar']));
+        app(AvailabilityPlanner::class)->generateWeek($this->school, CarbonImmutable::parse(self::TODAY));
+        Livewire::test(AgendaDay::class)->set('date', self::TODAY)->assertSee($text);
+
+        // Si la siguiente se cancela, pasa a la que sigue.
+        $next->update(['status' => BookingStatus::Cancelled]);
+        $this->assertSame([$third->id], array_keys($notes()));
+        $next->update(['status' => BookingStatus::Attended]);
+
+        // Al calificar esa actividad en la siguiente clase, la nota se quita.
+        Livewire::test(GradesDay::class, ['embedded' => true])->call('open', $next->id)->set('grades', [(string) $this->grades['F']->id, '', ''])->call('save')->assertHasNoErrors();
+        $this->assertSame([], $notes());
     }
 
     public function test_a_club_is_signed_with_f_once(): void

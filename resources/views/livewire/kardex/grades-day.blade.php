@@ -66,6 +66,7 @@
                                                     class="rounded text-left font-bold text-primary-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">{{ $booking->student?->fullName() }}</button>
                                             <span class="text-sm tabular-nums text-ink-700">· {{ $booking->student?->enrollment_number }}</span>
                                             @include('livewire.kardex.partials.pending-presentation', ['student' => $booking->student])
+                                            @include('livewire.kardex.partials.previous-note', ['note' => $previousNotes[$booking->id] ?? null])
                                         </td>
                                         <td class="whitespace-nowrap px-4 py-1.5">
                                             @if ($booking->kind === \App\Enums\BookingKind::Club)
@@ -123,6 +124,13 @@
                     · {{ __('kardex.reserved') }}: <span class="font-bold">{{ $booking->activityLabel() }}</span>
                 </p>
             </div>
+
+            {{-- En qué se quedó la clase anterior y por qué no se calificó: en el renglón de esa actividad o, si no está en la lista, aquí. --}}
+            @php($note = $grading['note'] ?? null)
+            @php($noteInList = $note && $grading['gradable'] && $grading['attended'] && collect($grading['steps'])->contains('label', $note['practice']))
+            @unless ($noteInList)
+                @include('livewire.kardex.partials.previous-note', ['note' => $note])
+            @endunless
 
             {{-- Lo ya calificado en esta reservación (el Coordinador y el Administrador lo corrigen). --}}
             @if ($booking->kardexEntries->isNotEmpty())
@@ -182,6 +190,12 @@
                                              :options="$grading['options'][$position]" :placeholder="__('kardex.no_grade')" wire:model="grades.{{ $position }}" />
                                 <x-ui.select name="observations.{{ $position }}" :label="__('kardex.observation_for', ['practice' => $step['label']])" :sr-only-label="true"
                                              :options="$observationOptions" :placeholder="__('kardex.no_observation')" wire:model="observations.{{ $position }}" />
+                                @if ($noteInList && $step['label'] === $note['practice'])
+                                    <p class="flex items-start gap-1.5 rounded-md bg-warning-50 px-2.5 py-1.5 text-sm font-semibold text-warning-700 sm:col-span-3">
+                                        <x-ui.icon name="alert" class="mt-0.5 size-4 flex-none" />
+                                        <span>{{ __('kardex.previous_observation', ['reason' => $note['reason']]) }} <span class="font-medium">({{ $note['when'] }} · {{ $note['teacher'] }})</span></span>
+                                    </p>
+                                @endif
                             </li>
                         @endforeach
                     </ol>
