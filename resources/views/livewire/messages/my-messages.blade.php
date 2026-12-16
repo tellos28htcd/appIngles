@@ -7,7 +7,7 @@
         @endif
     </x-ui.page-header>
 
-    <section class="flex flex-col rounded-xl border border-line bg-white shadow-xs">
+    <section class="flex flex-col overflow-hidden rounded-xl border border-line bg-white shadow-xs">
         @if ($this->messages->isEmpty())
             <x-ui.empty-state icon="mail" :title="__('messages.empty')" :description="__('messages.empty_hint')" />
         @else

@@ -3,7 +3,7 @@
     @if ($variant === 'badge')
         @if ($unread > 0)
             <span class="pointer-events-none absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-600 px-1 text-[11px] font-bold tabular-nums text-white">
-                {{ $count }}<span class="sr-only">{{ trans_choice('messages.unread', $unread) }}</span>
+                <span aria-hidden="true">{{ $count }}</span><span class="sr-only">{{ trans_choice('messages.unread', $unread) }}</span>
             </span>
         @endif
     @else
@@ -15,7 +15,7 @@
             <x-ui.icon name="mail" class="size-[18px]" />{{ __('messages.link') }}
             @if ($unread > 0)
                 <span class="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-600 px-1.5 text-[11px] font-bold tabular-nums text-white">
-                    {{ $count }}<span class="sr-only">{{ trans_choice('messages.unread', $unread) }}</span>
+                    <span aria-hidden="true">{{ $count }}</span><span class="sr-only">{{ trans_choice('messages.unread', $unread) }}</span>
                 </span>
             @endif
         </a>
