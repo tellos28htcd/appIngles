@@ -1568,14 +1568,14 @@ class AgendaTest extends TestCase
 
         // Al cancelar se elige reponer: horas con lugar con ese teacher ese día (las 10; las 9 ya las tiene).
         $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('confirmCancel', $booking->id)
-            ->assertSee(__('agenda.makeup.toggle', ['teacher' => Teacher::find($teacher)->panelName()]))
-            ->set('makeup', true)->set('makeupDate', self::MONDAY);
+            ->assertSee(trans_choice('agenda.makeup.toggle', 1))
+            ->set('makeup', true)->set('makeupTeacherId', (string) $teacher)->set('makeupDate', self::MONDAY);
         $this->assertSame([$this->slots[10]->id], collect($page->viewData('makeupData')['hours'])->pluck('slot.id')->all());
 
         // Sin hora no se cancela; con hora, se cancela y se repone con el mismo teacher.
-        $page->call('cancel')->assertHasErrors('makeupSlotId');
+        $page->call('cancel')->assertHasErrors('makeupPicks');
         $this->assertSame(BookingStatus::Booked, $booking->refresh()->status);
-        $page->set('makeupSlotId', $this->slots[10]->id)->call('cancel')->assertDispatched('toast', type: 'success');
+        $page->call('toggleMakeupHour', $this->slots[10]->id)->call('cancel')->assertDispatched('toast', type: 'success');
         $this->assertSame(BookingStatus::Cancelled, $booking->refresh()->status);
         $makeup = Booking::where('student_id', $ana->id)->active()->sole();
         $this->assertSame([$this->slots[10]->id, $teacher, true], [$makeup->schedule_slot_id, $makeup->teacher_id, $makeup->keeps_teacher]);
@@ -1594,8 +1594,8 @@ class AgendaTest extends TestCase
         $this->receptionBooks($sofia, 9)->assertDispatched('toast', type: 'success');
         $hers = Booking::where('student_id', $sofia->id)->sole();
         $hers->update(['teacher_availability_id' => TeacherAvailability::where('teacher_id', $teacher)->where('schedule_slot_id', $this->slots[9]->id)->value('id'), 'teacher_id' => $teacher]);
-        $this->assertSame([], app(AgendaService::class)->makeupHours($this->school, $sofia, $teacher, ClubModality::InPerson, CarbonImmutable::parse(self::MONDAY)));
-        $this->assertThrows(fn () => app(AgendaService::class)->cancelWithMakeup($hers->refresh(), $this->reasons['notice'], CarbonImmutable::parse(self::MONDAY), $this->slots[10], null),
+        $this->assertArrayNotHasKey($teacher, collect(app(AgendaService::class)->makeupHours($this->school, $sofia, ClubModality::InPerson, CarbonImmutable::parse(self::MONDAY)))->first()['teachers'] ?? []);
+        $this->assertThrows(fn () => app(AgendaService::class)->cancelWithMakeups(collect([$hers->refresh()]), $this->reasons['notice'], [['date' => CarbonImmutable::parse(self::MONDAY), 'slot' => $this->slots[10]]], $teacher, null),
             ValidationException::class, __('agenda.validation.makeup_no_seat', ['teacher' => Teacher::find($teacher)->panelName()]));
         $this->assertSame(BookingStatus::Booked, $hers->refresh()->status);
     }
@@ -2329,6 +2329,77 @@ class AgendaTest extends TestCase
         $this->assertCount(0, $messages(BookingMessage::REORDERED));
     }
 
+    /** Teachers en el panel el martes a las 9 y a las 10 (su aula del lunes). */
+    private function openTuesday(): string
+    {
+        $tuesday = CarbonImmutable::parse(self::MONDAY)->addDay()->toDateString();
+        foreach (TeacherAvailability::whereDate('date', self::MONDAY)->get() as $cell) {
+            TeacherAvailability::create(['school_id' => $cell->school_id, 'teacher_id' => $cell->teacher_id, 'date' => $tuesday,
+                'schedule_slot_id' => $cell->schedule_slot_id, 'classroom_id' => $cell->classroom_id, 'is_absent' => false]);
+        }
+
+        return $tuesday;
+    }
+
+    public function test_cancelling_proposes_the_next_day_at_the_same_hour_or_the_next_one_with_a_seat(): void
+    {
+        $tuesday = $this->openTuesday();
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        $ana = $this->student();
+        $booking = $this->seat($ana, $melissa, 1);
+        $this->actingAs($this->user(Role::RECEPTION));
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('confirmCancel', $booking->id)->set('makeup', true)
+            ->assertSet('makeupPicks', [$tuesday.'|'.$this->slots[9]->id])->assertSet('makeupDate', $tuesday)->assertSee(__('agenda.makeup.any_teacher'));
+
+        // Con Melissa ausente el martes a las 9: con ella propone las 10; sin teacher, las 9 (con Dulce).
+        TeacherAvailability::where('teacher_id', $melissa->id)->whereDate('date', $tuesday)->where('schedule_slot_id', $this->slots[9]->id)->update(['is_absent' => true]);
+        $page->set('makeupTeacherId', (string) $melissa->id)->assertSet('makeupPicks', [$tuesday.'|'.$this->slots[10]->id])
+            ->set('makeupTeacherId', '')->assertSet('makeupPicks', [$tuesday.'|'.$this->slots[9]->id]);
+
+        // Sin teacher elegido se acomoda como cualquier reservación: el balanceo sí la puede mover.
+        $page->call('cancel')->assertHasNoErrors()->assertDispatched('toast', type: 'success');
+        $makeup = Booking::where('student_id', $ana->id)->active()->sole();
+        $this->assertSame([$tuesday, $this->slots[9]->id, $dulce->id, false, 1],
+            [$makeup->date->toDateString(), $makeup->schedule_slot_id, $makeup->teacher_id, $makeup->keeps_teacher, $makeup->activity_number]);
+        $this->assertSame(BookingStatus::Cancelled, $booking->refresh()->status);
+    }
+
+    public function test_two_cancelled_practices_are_made_up_with_another_teacher_up_to_the_daily_limit(): void
+    {
+        $tuesday = $this->openTuesday();
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        $ana = $this->student();
+        $first = $this->seat($ana, $melissa, 1, 9);
+        $second = $this->seat($ana, $melissa, 2, 10);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        // Una clase de hace días se propone desde hoy, pero no en una hora ya empezada.
+        $this->travelTo(CarbonImmutable::parse($tuesday.' 09:40', 'America/Mexico_City'));
+        $this->assertSame([['date' => $tuesday, 'slot_id' => $this->slots[10]->id]], app(AgendaService::class)->proposeMakeups($this->school, $ana, collect([$first->load('slot')]), null));
+        $this->travelTo(CarbonImmutable::parse('2026-07-26 09:00', 'America/Mexico_City'));
+
+        // Las dos horas: propone las dos del martes, con el otro teacher, en el orden de su avance.
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('confirmCancel', $first->id)->set('alsoCancelIds', [$second->id])
+            ->set('makeup', true)->set('makeupTeacherId', (string) $dulce->id)
+            ->assertSet('makeupPicks', [$tuesday.'|'.$this->slots[9]->id, $tuesday.'|'.$this->slots[10]->id]);
+        $page->call('cancel')->assertHasNoErrors()->assertDispatched('toast', type: 'success');
+        $this->assertSame([[$tuesday, $dulce->id, 1], [$tuesday, $dulce->id, 2]], Booking::where('student_id', $ana->id)->active()->orderBy('schedule_slot_id')->get()
+            ->map(fn (Booking $item) => [$item->date->toDateString(), $item->teacher_id, $item->activity_number])->all());
+
+        // Ya tiene 2 el martes: ese día no caben más y no se propone; forzarla no cancela nada.
+        $third = $this->seat($ana, $melissa, 3, 9);
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('confirmCancel', $third->id)->set('makeup', true)
+            ->assertSet('makeupPicks', [])->assertSee(__('agenda.makeup.day_full'))
+            ->call('toggleMakeupHour', $this->slots[9]->id)->assertSet('makeupPicks', []);
+        $page->set('makeupPicks', [$tuesday.'|'.$this->slots[9]->id])->call('cancel')->assertDispatched('toast', type: 'error');
+        $this->assertSame(BookingStatus::Booked, $third->refresh()->status);
+
+        // El mismo día sí cabe (a las 10), y no se aceptan más reposiciones que prácticas canceladas.
+        $page->set('makeupPicks', [self::MONDAY.'|'.$this->slots[10]->id, $tuesday.'|'.$this->slots[9]->id])->call('cancel')->assertHasErrors('makeupPicks');
+        $page->set('makeupPicks', [])->set('makeupDate', self::MONDAY)->call('toggleMakeupHour', $this->slots[10]->id)->call('cancel')->assertDispatched('toast', type: 'success');
+        $this->assertSame([$this->slots[10]->id], Booking::where('student_id', $ana->id)->active()->whereDate('date', self::MONDAY)->pluck('schedule_slot_id')->all());
+    }
+
     public function test_a_makeup_after_another_practice_keeps_the_order_of_the_progress(): void
     {
         $this->weights();
@@ -2344,7 +2415,7 @@ class AgendaTest extends TestCase
         $this->actingAs($this->user(Role::RECEPTION));
 
         // La A3 de las 9 se repone a las 12: a las 10 va la A3 y en la reposición la A4.
-        app(AgendaService::class)->cancelWithMakeup($first, $this->reasons['notice'], CarbonImmutable::parse(self::MONDAY), $noon, auth()->user());
+        app(AgendaService::class)->cancelWithMakeups(collect([$first]), $this->reasons['notice'], [['date' => CarbonImmutable::parse(self::MONDAY), 'slot' => $noon]], $melissa->id, auth()->user());
 
         $this->assertSame([10 => 3, 12 => 4], $this->activitiesByHour($ana));
     }

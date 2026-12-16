@@ -116,7 +116,7 @@
                 <x-ui.empty-state icon="calendar" :title="__('agenda.empty')" :description="$canManage ? __('agenda.empty_hint') : null" />
             @else
                 {{-- Letra un poco más grande para leer de lejos; cada aula con su color (como en el panel). --}}
-                <div class="overflow-x-auto">
+                <div class="relative overflow-x-auto">
                     <table class="w-full min-w-[820px] text-base">
                         <thead class="bg-surface text-left text-sm font-bold uppercase tracking-wide text-ink-500">
                             <tr>
@@ -456,27 +456,39 @@
                     <legend class="px-1 text-sm font-semibold text-ink-700">{{ __('agenda.form.also_cancel') }}</legend>
                     @foreach ($otherBookings as $other)
                         <label wire:key="also-{{ $other->id }}" class="flex cursor-pointer items-center gap-2 text-sm">
-                            <input type="checkbox" value="{{ $other->id }}" wire:model="alsoCancelIds" class="size-4 rounded border-line-strong text-primary-600 focus:ring-primary-500">
+                            <input type="checkbox" value="{{ $other->id }}" wire:model.live="alsoCancelIds" class="size-4 rounded border-line-strong text-primary-600 focus:ring-primary-500">
                             <span><span class="font-bold tabular-nums">{{ $other->slot?->range() }}</span> · {{ $other->kind->label() }} · <span class="tabular-nums">{{ $other->activityLabel() }}</span> · {{ $other->placeLabel() }}</span>
                         </label>
                     @endforeach
                 </fieldset>
             @endif
-            {{-- Reponer con el mismo teacher: día y hora con lugar en su aula. --}}
-            @if ($makeupData['booking'])
-                @php($makeupTeacher = (string) $makeupData['booking']->teacher?->panelName())
-                <x-ui.toggle name="makeup" :label="__('agenda.makeup.toggle', ['teacher' => $makeupTeacher])" wire:model.live="makeup" />
+            {{-- Reponer las prácticas que se cancelan: teacher opcional, día y hora con lugar. --}}
+            @if ($makeupData['available'])
+                <x-ui.toggle name="makeup" :label="trans_choice('agenda.makeup.toggle', $makeupData['max'])" wire:model.live="makeup" />
                 @if ($makeup)
-                    <x-ui.input name="makeupDate" type="date" :label="__('agenda.makeup.date')" wire:model.live="makeupDate" min="{{ $makeupData['min'] }}" />
+                    <x-ui.select name="makeupTeacherId" :label="__('agenda.makeup.teacher')" :options="$makeupData['teachers']" :placeholder="__('agenda.makeup.any_teacher')" wire:model.live="makeupTeacherId" />
                     <div class="flex flex-col gap-2">
-                        <span class="text-sm font-semibold text-ink-700">{{ __('agenda.makeup.hours', ['teacher' => $makeupTeacher]) }}</span>
-                        @if ($makeupData['hours'] === [])
-                            <p class="text-sm text-ink-500">{{ __('agenda.makeup.none', ['teacher' => $makeupTeacher]) }}</p>
+                        <x-ui.input name="makeupDate" type="date" :label="__('agenda.makeup.date')" wire:model.live="makeupDate" min="{{ $makeupData['min'] }}" />
+                        @if ($makeupData['same_day'])
+                        <div class="flex flex-wrap gap-2">
+                            @foreach (['same_day' => $makeupData['same_day'], 'next_day' => $makeupData['next_day']] as $quick => $quickDate)
+                                <x-ui.button size="sm" :variant="$makeupDate === $quickDate ? 'secondary' : 'ghost'" wire:click="$set('makeupDate', '{{ $quickDate }}')"
+                                             aria-pressed="{{ $makeupDate === $quickDate ? 'true' : 'false' }}">{{ __("agenda.makeup.$quick") }}</x-ui.button>
+                            @endforeach
+                        </div>
+                        @endif
+                    </div>
+                    <div class="flex flex-col gap-2">
+                        <span class="text-sm font-semibold text-ink-700">{{ trans_choice('agenda.makeup.hours', $makeupData['max']) }}</span>
+                        @if ($makeupData['room'] < 1)
+                            <p class="text-sm text-ink-500">{{ __('agenda.makeup.day_full') }}</p>
+                        @elseif ($makeupData['hours'] === [])
+                            <p class="text-sm text-ink-500">{{ __('agenda.makeup.none') }}</p>
                         @else
                             <div class="flex flex-wrap gap-2">
                                 @foreach ($makeupData['hours'] as $hour)
-                                    @php($picked = $makeupSlotId === $hour['slot']->id)
-                                    <button type="button" wire:key="makeup-{{ $hour['slot']->id }}" wire:click="$set('makeupSlotId', {{ $hour['slot']->id }})" aria-pressed="{{ $picked ? 'true' : 'false' }}"
+                                    @php($picked = in_array($makeupDate.'|'.$hour['slot']->id, $makeupPicks, true))
+                                    <button type="button" wire:key="makeup-{{ $makeupDate }}-{{ $hour['slot']->id }}" wire:click="toggleMakeupHour({{ $hour['slot']->id }})" aria-pressed="{{ $picked ? 'true' : 'false' }}"
                                             @class(['rounded-lg border-[1.5px] px-3 py-2 text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-200',
                                                 'border-primary-500 bg-primary-50 text-primary-700' => $picked, 'border-line-strong bg-white text-ink-700 hover:bg-surface' => ! $picked])>
                                         {{ $hour['slot']->range() }} <span class="ml-1 text-xs font-normal text-ink-500">{{ trans_choice('agenda.seats', $hour['free']) }}</span>
@@ -484,7 +496,10 @@
                                 @endforeach
                             </div>
                         @endif
-                        @error('makeupSlotId')
+                        @if ($makeupData['picked'] !== [])
+                            <p class="rounded-md bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-700">{{ __('agenda.makeup.picked', ['hours' => implode('; ', $makeupData['picked'])]) }}</p>
+                        @endif
+                        @error('makeupPicks')
                             <p class="flex items-start gap-1.5 text-[13px] font-medium text-danger-700"><x-ui.icon name="alert" class="mt-px size-4" />{{ $message }}</p>
                         @enderror
                     </div>

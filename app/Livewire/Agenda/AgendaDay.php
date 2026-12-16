@@ -82,12 +82,17 @@ class AgendaDay extends Component
 
     public ?int $reasonId = null;
 
-    /** Al cancelar: reponer la práctica con el mismo teacher en el día y la hora elegidos. */
+    /** Al cancelar: reponer las prácticas (una por cada una que se cancela) en otro día u hora. */
     public bool $makeup = false;
 
+    /** Día cuyas horas se muestran para reponer. */
     public string $makeupDate = '';
 
-    public ?int $makeupSlotId = null;
+    /** Teacher de la reposición; vacío = lo acomoda el sistema. */
+    public string $makeupTeacherId = '';
+
+    /** Horas elegidas para reponer ("fecha|hora"). @var list<string> */
+    public array $makeupPicks = [];
 
     /** Filtros del listado del día (hora, aula, teacher y alumno); se recuerdan en la sesión. */
     #[Session]
@@ -286,8 +291,9 @@ class AgendaDay extends Component
         $this->cancellingId = $booking->id;
         $this->alsoCancelIds = [];
         $this->makeup = false;
-        $this->makeupSlotId = null;
-        $this->makeupDate = max($booking->date->toDateString(), $this->today()->toDateString());
+        $this->makeupTeacherId = '';
+        $this->makeupPicks = [];
+        $this->makeupDate = max($booking->date->addDay()->toDateString(), $this->today()->toDateString());
         $this->reasonId = app(AgendaService::class)->studentCancellationReason(auth()->user()->school_id)?->id;
     }
 
@@ -298,27 +304,32 @@ class AgendaDay extends Component
 
         $booking = $this->findBooking($this->cancellingId);
         // Las demás horas de ese día que Recepción marcó para cancelar también (con el mismo motivo).
-        $others = $this->otherBookingsOfTheDay($booking)->whereIn('id', array_map('intval', $this->alsoCancelIds));
+        $others = $this->othersToCancel($booking);
+        $practices = $this->practicesToMakeUp($booking);
 
-        if ($this->makeup && $this->canMakeUp($booking)) {
-            // Se cancela y se repone con el mismo teacher; si no se puede reponer, no se cancela.
-            $this->validate(['makeupDate' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$this->today()->toDateString()], 'makeupSlotId' => ['required', 'integer']],
-                ['makeupSlotId.required' => __('agenda.makeup.choose')], ['makeupDate' => Str::lower(__('agenda.makeup.date'))]);
+        if ($this->makeup && $practices->isNotEmpty()) {
+            // Se cancela y se repone; si alguna no se puede reponer, no se cancela nada.
+            $this->validate(['makeupPicks' => ['required', 'array', 'max:'.$practices->count()], 'makeupPicks.*' => ['string', 'regex:/^\d{4}-\d{2}-\d{2}\|\d+$/'],
+                'makeupTeacherId' => ['nullable', 'integer', Rule::exists('teachers', 'id')->where('school_id', $booking->school_id)]],
+                ['makeupPicks.required' => __('agenda.makeup.choose')]);
 
             try {
-                $makeup = $agenda->cancelWithMakeup($booking, $this->reasons()->find($this->reasonId), CarbonImmutable::parse($this->makeupDate),
-                    ScheduleSlot::query()->findOrFail($this->makeupSlotId), auth()->user(), $this->duringClass(), $others->modelKeys());
+                $booked = $agenda->cancelWithMakeups($others->prepend($booking), $this->reasons()->find($this->reasonId), array_map(function (string $pick): array {
+                    [$date, $slotId] = explode('|', $pick);
+
+                    return ['date' => CarbonImmutable::parse($date), 'slot' => ScheduleSlot::query()->findOrFail((int) $slotId)];
+                }, $this->makeupPicks), $this->makeupTeacherId !== '' ? (int) $this->makeupTeacherId : null, auth()->user(), $this->duringClass());
             } catch (ValidationException $exception) {
                 $this->dispatch('toast', type: 'error', message: collect($exception->errors())->flatten()->first());
 
                 return;
             }
 
-            $others->each(fn (Booking $other) => $agenda->cancel($other, $this->reasons()->find($this->reasonId), auth()->user(), quiet: $others->modelKeys()));
             $this->cancellingId = null;
             unset($this->bookings, $this->proposals);
-            $this->dispatch('toast', type: 'success', message: __('agenda.makeup.done', ['date' => $makeup->date->translatedFormat('l j \d\e F'),
-                'hour' => $makeup->slot?->range(), 'teacher' => (string) $makeup->teacher?->panelName()]));
+            $this->dispatch('toast', type: 'success', message: __('agenda.makeup.done', ['hours' => collect($booked)->map(fn (Booking $makeup) => __('agenda.makeup.done_hour', [
+                'date' => $makeup->date->translatedFormat('l j \d\e F'), 'hour' => $makeup->slot()->first()?->range(), 'teacher' => (string) $makeup->teacher()->first()?->panelName(),
+            ]))->implode('; ')]));
 
             return;
         }
@@ -451,38 +462,118 @@ class AgendaDay extends Component
             ->sortBy(fn (array $hour) => $hour['slot']->starts_at)->values()->all();
     }
 
-    public function updatedMakeupDate(): void
+    // ── Reponer al cancelar ───────────────────────────────────────
+
+    public function updatedMakeup(AgendaService $agenda): void
     {
-        $this->makeupSlotId = null;
+        $this->proposeMakeups($agenda);
     }
 
-    /** Se puede reponer con el mismo teacher: una práctica reservada con su teacher (no en lista de espera). */
-    private function canMakeUp(Booking $booking): bool
+    public function updatedMakeupTeacherId(AgendaService $agenda): void
     {
-        return $booking->status === BookingStatus::Booked && $booking->kind === BookingKind::Session && $booking->teacher_id !== null && ! $booking->is_waitlist;
+        $this->proposeMakeups($agenda);
+    }
+
+    public function updatedAlsoCancelIds(AgendaService $agenda): void
+    {
+        $this->proposeMakeups($agenda);
+    }
+
+    /** Elige o quita una hora para reponer; al pasar del número de prácticas canceladas o del tope del día, deja la más nueva. */
+    public function toggleMakeupHour(int $slotId, AgendaService $agenda): void
+    {
+        $this->authorize('manage', Booking::class);
+        $booking = $this->findBooking($this->cancellingId);
+        $pick = $this->makeupDate.'|'.$slotId;
+
+        if (in_array($pick, $this->makeupPicks, true)) {
+            $this->makeupPicks = array_values(array_diff($this->makeupPicks, [$pick]));
+
+            return;
+        }
+
+        $sameDay = fn (string $item) => str_starts_with($item, $this->makeupDate.'|');
+        $room = $this->validDate($this->makeupDate)
+            ? $agenda->makeupRoom($this->school(), $booking->student()->firstOrFail(), CarbonImmutable::parse($this->makeupDate), $this->othersToCancel($booking)->prepend($booking)->modelKeys()) : 0;
+        if ($room < 1) {
+            return;
+        }
+
+        $day = collect($this->makeupPicks)->filter($sameDay)->push($pick)->take(-$room);
+        $this->makeupPicks = collect($this->makeupPicks)->reject($sameDay)->concat($day)->take(-$this->practicesToMakeUp($booking)->count())->values()->all();
+        $this->resetErrorBag('makeupPicks');
+    }
+
+    private function proposeMakeups(AgendaService $agenda): void
+    {
+        $this->authorize('manage', Booking::class);
+        $this->makeupPicks = [];
+        $this->resetErrorBag('makeupPicks');
+
+        if (! $this->makeup || $this->cancellingId === null) {
+            return;
+        }
+
+        $booking = $this->findBooking($this->cancellingId);
+        $picks = $agenda->proposeMakeups($this->school(), $booking->student()->firstOrFail(), $this->practicesToMakeUp($booking),
+            $this->makeupTeacherId !== '' ? (int) $this->makeupTeacherId : null);
+        $this->makeupPicks = array_map(fn (array $pick) => $pick['date'].'|'.$pick['slot_id'], $picks);
+        $this->makeupDate = $picks[0]['date'] ?? max($booking->date->addDay()->toDateString(), $this->today()->toDateString());
+    }
+
+    /** @return Collection<int, Booking> las otras horas del día marcadas para cancelar */
+    private function othersToCancel(Booking $booking): Collection
+    {
+        return $this->otherBookingsOfTheDay($booking)->whereIn('id', array_map('intval', $this->alsoCancelIds))->values();
+    }
+
+    /** @return Collection<int, Booking> de lo que se cancela, las prácticas que se pueden reponer */
+    private function practicesToMakeUp(Booking $booking): Collection
+    {
+        return $this->othersToCancel($booking)->prepend($booking->loadMissing('slot'))->filter(fn (Booking $item) => app(AgendaService::class)->canMakeUp($item))->values();
     }
 
     /**
-     * Ventana de cancelar: si se puede reponer, el teacher y las horas con lugar con él el día elegido.
+     * Ventana de cancelar: horas con lugar el día elegido (con el teacher elegido), teachers con lugar y lo ya elegido.
      *
-     * @return array{booking: ?Booking, min: string, hours: list<array{slot: ScheduleSlot, free: int}>}
+     * @return array{available: bool, min: string, same_day: ?string, next_day: string, max: int, room: int, teachers: array<int, string>, hours: list<array{slot: ScheduleSlot, free: int}>, picked: list<string>}
      */
     private function makeupData(AgendaService $agenda): array
     {
-        $booking = $this->cancellingId ? Booking::query()->with(['teacher', 'student'])->find($this->cancellingId) : null;
+        $today = $this->today()->toDateString();
+        $data = ['available' => false, 'min' => $today, 'same_day' => null, 'next_day' => $today, 'max' => 0, 'room' => 0, 'teachers' => [], 'hours' => [], 'picked' => []];
+        $booking = $this->cancellingId ? Booking::query()->with(['teacher', 'student', 'slot'])->find($this->cancellingId) : null;
+        $practices = $booking?->student ? $this->practicesToMakeUp($booking) : collect();
 
-        if ($booking === null || ! $this->canMakeUp($booking)) {
-            return ['booking' => null, 'hours' => [], 'min' => $this->today()->toDateString()];
+        if ($practices->isEmpty()) {
+            return $data;
         }
 
-        $valid = $this->makeup && $this->validDate($this->makeupDate) && $this->makeupDate >= $this->today()->toDateString();
+        $data = ['available' => true, 'max' => $practices->count(), 'same_day' => $booking->date->toDateString() >= $today ? $booking->date->toDateString() : null,
+            'next_day' => max($booking->date->addDay()->toDateString(), $today)] + $data;
 
-        return [
-            'booking' => $booking,
-            'min' => $this->today()->toDateString(),
-            'hours' => $valid && $booking->student ? $agenda->makeupHours($this->school(), $booking->student, $booking->teacher_id, $booking->modality,
-                CarbonImmutable::parse($this->makeupDate), $this->duringClass()) : [],
-        ];
+        if (! $this->makeup) {
+            return $data;
+        }
+
+        $hours = collect();
+        if ($this->validDate($this->makeupDate) && $this->makeupDate >= $today) {
+            $date = CarbonImmutable::parse($this->makeupDate);
+            $data['room'] = $agenda->makeupRoom($this->school(), $booking->student, $date, $this->othersToCancel($booking)->prepend($booking)->modelKeys());
+            $hours = collect($agenda->makeupHours($this->school(), $booking->student, $agenda->makeupModality($practices), $date, $this->duringClass()));
+        }
+
+        // El teacher de la clase cancelada va primero; después, los que tienen lugar ese día.
+        $own = $practices->pluck('teacher_id')->filter()->unique()->all();
+        $ids = $hours->flatMap(fn (array $hour) => array_keys($hour['teachers']))->merge($own)->push((int) $this->makeupTeacherId)->filter()->unique();
+        $data['teachers'] = Teacher::query()->whereKey($ids->all())->get()->sortBy(fn (Teacher $teacher) => (in_array($teacher->id, $own, true) ? '0' : '1').$teacher->panelName())
+            ->mapWithKeys(fn (Teacher $teacher) => [$teacher->id => $teacher->panelName().(in_array($teacher->id, $own, true) ? ' '.__('agenda.makeup.same_teacher') : '')])->all();
+        $data['hours'] = $hours->map(fn (array $hour) => ['slot' => $hour['slot'], 'free' => $this->makeupTeacherId === '' ? $hour['free'] : ($hour['teachers'][(int) $this->makeupTeacherId] ?? 0)])
+            ->filter(fn (array $hour) => $hour['free'] > 0)->values()->all();
+        $slots = ScheduleSlot::query()->whereKey(array_map(fn (string $pick) => (int) Str::after($pick, '|'), $this->makeupPicks))->get()->keyBy('id');
+        $data['picked'] = collect($this->makeupPicks)->sort()->map(fn (string $pick) => CarbonImmutable::parse(Str::before($pick, '|'))->translatedFormat('l j \d\e F').' · '.$slots->get((int) Str::after($pick, '|'))?->range())->values()->all();
+
+        return $data;
     }
 
     public function markAttended(int $bookingId, AgendaService $agenda): void
