@@ -356,7 +356,9 @@ final class AgendaService
         foreach ($cells as $cell) {
             $rooms['c'.$cell->id] = ['group' => 'physical', 'capacity' => $this->cellCapacity($school, $cell), 'teacher_id' => $cell->teacher_id,
                 'cell_id' => $cell->id, 'classroom_id' => $cell->classroom_id, 'label' => __('agenda.room', ['name' => $cell->classroom?->name]),
-                'hybrid_capacity' => $this->hybridCapacity($school), 'hybrid_max_online' => (int) ($school->hybrid_max_online ?? RoomBalancer::HYBRID_MAX_ONLINE)];
+                'hybrid_capacity' => $this->hybridCapacity($school), 'hybrid_max_online' => (int) ($school->hybrid_max_online ?? RoomBalancer::HYBRID_MAX_ONLINE),
+                // Sin presenciales, el aula es una sesión en línea: su cupo en línea de Mi Instituto.
+                'online_capacity' => (int) $school->online_capacity];
         }
 
         // Aulas virtuales: solo las que tienen un teacher programado en esa aula en la disponibilidad; él la atiende.

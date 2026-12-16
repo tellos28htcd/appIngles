@@ -722,7 +722,8 @@ class AgendaTest extends TestCase
         $this->seat($this->student(), $dulce, 1);
         $this->actingAs($this->user(Role::RECEPTION));
 
-        // Con 3 en total y 2 en línea no hay movimiento que sirva.
+        // Con 3 en total, 2 en línea y 2 por sesión en línea no hay movimiento que sirva.
+        $this->school->update(['online_capacity' => 2]);
         $jonathan = $this->student();
         $this->receptionBooks($jonathan, 9)->assertDispatched('toast', type: 'error');
 
@@ -731,6 +732,75 @@ class AgendaTest extends TestCase
         $this->receptionBooks($jonathan, 9)->assertDispatched('toast', type: 'success');
         $this->assertFalse(Booking::where('student_id', $jonathan->id)->sole()->is_waitlist);
         $this->assertSame([3, 4], Booking::active()->where('is_waitlist', false)->get()->countBy('teacher_id')->sort()->values()->all());
+    }
+
+    public function test_an_online_student_enters_by_moving_the_in_person_one_to_the_other_teacher(): void
+    {
+        $this->school->update(['session_capacity' => 5, 'online_capacity' => 3, 'hybrid_capacity' => 3, 'hybrid_max_online' => 2]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        // Ejemplo de las 14:00: un teacher con 4 presenciales y el otro con 2 en línea y 1 presencial.
+        foreach (range(1, 4) as $i) {
+            $this->seat($this->student(), $melissa, 1);
+        }
+        foreach (['online', 'online', 'in_person'] as $modality) {
+            $this->seat($this->student(), $dulce, 1)->update(['modality' => $modality]);
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+        $felix = $this->student();
+
+        $this->receptionBooks($felix, 9, 'session', 'online')->assertDispatched('toast', type: 'success');
+
+        // El presencial pasa con el primer teacher (5) y Félix entra en línea con el otro (3 en línea).
+        $seated = Booking::active()->where('is_waitlist', false)->get()->groupBy('teacher_id')->map(fn ($items) => $items->countBy(fn (Booking $booking) => $booking->modality->value)->all());
+        $this->assertSame([['in_person' => 5], ['online' => 3]], [$seated[$melissa->id], $seated[$dulce->id]]);
+        $this->assertSame($dulce->id, Booking::where('student_id', $felix->id)->sole()->teacher_id);
+
+        // Ya no cabe otro: ni en línea ni presencial.
+        $this->receptionBooks($this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'error');
+        $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'error');
+    }
+
+    public function test_with_the_class_started_reception_moves_the_in_person_student_by_hand_to_seat_the_online_one(): void
+    {
+        $this->school->update(['session_capacity' => 5, 'online_capacity' => 3, 'hybrid_capacity' => 3, 'hybrid_max_online' => 2]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        foreach (range(1, 4) as $i) {
+            $this->seat($this->student(), $melissa, 1);
+        }
+        [, , $inPerson] = array_map(function (string $modality) use ($dulce): Booking {
+            $booking = $this->seat($this->student(), $dulce, 1);
+            $booking->update(['modality' => $modality]);
+
+            return $booking;
+        }, ['online', 'online', 'in_person']);
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 09:10', 'America/Mexico_City'));
+        $this->actingAs($this->user(Role::RECEPTION));
+        $felix = $this->student();
+
+        // Ya empezada, el sistema no mueve a nadie.
+        $this->receptionBooks($felix, 9, 'session', 'online')->assertDispatched('toast', type: 'error');
+        $this->assertSame($dulce->id, $inPerson->refresh()->teacher_id);
+
+        // Con asistencia no se cambia; sin ella, Recepción lo pasa a mano y Félix entra.
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('markAttended', $inPerson->id)
+            ->call('undoAttendance', $inPerson->id)->call('editBooking', $inPerson->id)->set('editRoomId', $this->rooms[0]->id)->call('saveChange')->assertDispatched('toast', type: 'success');
+        $this->assertSame($melissa->id, $inPerson->refresh()->teacher_id);
+        $this->receptionBooks($felix, 9, 'session', 'online')->assertDispatched('toast', type: 'success');
+        $this->assertSame($dulce->id, Booking::where('student_id', $felix->id)->sole()->teacher_id);
+    }
+
+    public function test_the_example_at_eight_works_without_raising_the_hybrid_limits(): void
+    {
+        $this->school->update(['session_capacity' => 5, 'online_capacity' => 3, 'hybrid_capacity' => 3, 'hybrid_max_online' => 2]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        foreach ([[$melissa, 'online'], [$melissa, 'online'], [$melissa, 'in_person'], [$dulce, 'online'], [$dulce, 'in_person'], [$dulce, 'in_person']] as [$teacher, $modality]) {
+            $this->seat($this->student(), $teacher, 1)->update(['modality' => $modality]);
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'success');
+        $rooms = Booking::active()->where('is_waitlist', false)->get()->groupBy('teacher_id')->map(fn ($items) => $items->countBy(fn (Booking $booking) => $booking->modality->value)->all());
+        $this->assertEqualsCanonicalizing([['online' => 3], ['in_person' => 4]], $rooms->values()->all());
     }
 
     public function test_the_minutes_before_class_to_stop_moving_students_come_from_my_school(): void
@@ -935,12 +1005,12 @@ class AgendaTest extends TestCase
             'schedule_slot_id' => $this->slots[9]->id, 'classroom_id' => $ten->id, 'is_absent' => false]);
         $this->actingAs($this->user(Role::RECEPTION));
 
-        // En línea: al aula de menor carga, física (híbrida, a lo más 2 en línea) o virtual (cupo 1); llenas, ya no hay lugar.
-        foreach (range(1, 5) as $i) {
+        // En línea: al aula de menor carga, física (solo en línea, 3) o virtual (cupo 1); llenas, ya no hay lugar.
+        foreach (range(1, 7) as $i) {
             $this->receptionBooks($this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'success');
         }
         $online = Booking::with('classroom')->get();
-        $this->assertSame([1, 2, 2], $online->countBy('classroom_id')->sort()->values()->all());
+        $this->assertSame([1, 3, 3], $online->countBy('classroom_id')->sort()->values()->all());
         $hybrid = $online->firstWhere('classroom_id', '!=', $ten->id);
         $this->assertSame(__('agenda.hybrid_room', ['name' => $hybrid->classroom->name]), $hybrid->placeLabel());
         $virtual = $online->firstWhere('classroom_id', $ten->id);
@@ -949,15 +1019,12 @@ class AgendaTest extends TestCase
         $this->assertSame($rosa->id, $virtual->teacher_id);
         $this->receptionBooks($this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'error', message: __('agenda.validation.full'));
 
-        // Un aula híbrida tiene máximo 3: a cada una le cabe 1 presencial más (aunque el cupo por sesión sea 5).
-        foreach (range(1, 2) as $i) {
-            $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'success');
-        }
+        // Con 3 en línea el aula está llena: tampoco cabe un presencial (aunque el cupo por sesión sea 5).
         $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'error', message: __('agenda.validation.full'));
 
         $days = app(AvailabilityPlanner::class)->days($this->school, CarbonImmutable::parse(self::MONDAY));
         $nine = app(AgendaService::class)->weekAvailability($this->school, $days)[self::MONDAY.'|'.$this->slots[9]->id];
-        $this->assertSame(['free' => 0, 'capacity' => 10, 'in_person' => 2, 'online' => 5], $nine['session']);
+        $this->assertSame(['free' => 0, 'capacity' => 10, 'in_person' => 0, 'online' => 7], $nine['session']);
         $this->assertSame(['free' => 0, 'capacity' => 1], $nine['online']);
     }
 
@@ -1017,9 +1084,9 @@ class AgendaTest extends TestCase
     {
         $this->school->update(['session_capacity' => 5, 'books_without_classroom' => true]);
         [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
-        // Sin aula virtual: Melissa con 5 presenciales y Dulce híbrida con 2 en línea (el máximo).
+        // Sin aula virtual: Melissa con 5 presenciales y Dulce con 3 en línea (el máximo).
         $inPerson = collect(range(1, 5))->map(fn () => $this->seat($this->student(), $melissa, 1));
-        $online = collect(range(1, 2))->map(function () use ($dulce): Booking {
+        $online = collect(range(1, 3))->map(function () use ($dulce): Booking {
             $booking = $this->seat($this->student(), $dulce, 1);
             $booking->update(['modality' => 'online']);
 
@@ -1053,7 +1120,7 @@ class AgendaTest extends TestCase
     {
         $this->school->update(['session_capacity' => 5, 'books_without_classroom' => false]);
         foreach (['MELISSA', 'DULCE'] as $name) {
-            foreach (range(1, 2) as $i) {
+            foreach (range(1, 3) as $i) {
                 $this->seat($this->student(), Teacher::where('short_name', $name)->sole(), 1)->update(['modality' => 'online']);
             }
         }

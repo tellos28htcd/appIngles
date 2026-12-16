@@ -53,6 +53,30 @@ class RoomBalancerTest extends TestCase
         $this->assertFalse(RoomBalancer::fits($room, array_fill(0, 6, $this->item('a', 5))));
     }
 
+    public function test_moving_the_in_person_student_turns_the_hybrid_room_into_an_online_one_with_a_seat(): void
+    {
+        // Aula a: 4 presenciales; aula b: 2 en línea y 1 presencial. Solo en línea caben 3.
+        $rooms = ['a' => [...$this->room(1), 'online_capacity' => 3], 'b' => [...$this->room(2), 'online_capacity' => 3]];
+        $items = [
+            1 => $this->item('a', 40), 2 => $this->item('a', 40), 3 => $this->item('a', 40), 4 => $this->item('a', 40),
+            5 => $this->item('b', 5, online: true), 6 => $this->item('b', 5, online: true), 7 => $this->item('b', 5),
+        ];
+        $new = $this->item('', 5, online: true);
+
+        $this->assertNull(RoomBalancer::bestRoom($rooms, $items, $new));
+        $this->assertSame([7 => 'a'], RoomBalancer::makeRoom($rooms, $items, $new, ['a', 'b']));
+
+        // Con 3 en línea ya no entra nadie más, ni en línea ni presencial.
+        $online = array_fill(0, 3, $this->item('b', 5, online: true));
+        $this->assertTrue(RoomBalancer::fits($rooms['b'], $online));
+        $this->assertFalse(RoomBalancer::fits($rooms['b'], [...$online, $new]));
+        $this->assertFalse(RoomBalancer::fits($rooms['b'], [...$online, $this->item('b', 5)]));
+
+        // Con la otra aula llena de presenciales (5) no hay movimiento.
+        $items[8] = $this->item('a', 40);
+        $this->assertNull(RoomBalancer::makeRoom($rooms, $items, $new, ['a', 'b']));
+    }
+
     public function test_a_room_does_not_take_a_student_who_excluded_its_teacher(): void
     {
         $room = $this->room(7);

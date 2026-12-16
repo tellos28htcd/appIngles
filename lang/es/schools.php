@@ -106,7 +106,7 @@ return [
         'special_per_slot' => 'Mentorías y entregas de material a la misma hora',
         'special_per_slot_hint' => 'Máximo en todo el instituto, de cada tipo.',
         'online_capacity' => 'Alumnos por sesión en línea',
-        'online_capacity_hint' => 'Práctica en aula virtual, sin pasar la capacidad del aula. Vacío: la capacidad del aula.',
+        'online_capacity_hint' => 'En aula virtual, o en un aula física donde todos van en línea, sin pasar la capacidad del aula. Vacío: la capacidad del aula.',
         'hybrid_capacity' => 'Alumnos por sesión híbrida (total)',
         'hybrid_capacity_hint' => 'Presenciales y en línea juntos, sin pasar el cupo por sesión.',
         'hybrid_max_online' => 'Alumnos en línea en sesión híbrida',

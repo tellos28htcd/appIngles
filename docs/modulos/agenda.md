@@ -39,7 +39,7 @@ menciona uno de estos valores como fijo, manda Mi Instituto:
 
 | Campo | Omisión | Uso |
 |---|---|---|
-| Alumnos por sesión en línea (`online_capacity`) | 3 | Cupo de práctica de cada aula virtual, sin pasar la capacidad del aula. Vacío: la capacidad del aula. |
+| Alumnos por sesión en línea (`online_capacity`) | 3 | Cupo de práctica de cada aula virtual y de un aula física solo con alumnos en línea, sin pasar la capacidad del aula. Vacío: la capacidad del aula (en una física, los en línea de la híbrida). |
 | Alumnos por sesión híbrida, total (`hybrid_capacity`) | 3 | Presenciales y en línea juntos, sin pasar el cupo por sesión. |
 | Alumnos en línea en sesión híbrida (`hybrid_max_online`) | 2 | No más que el total de la híbrida. |
 | Minutos antes de la práctica para dejar de mover alumnos (`rebalance_cutoff_minutes`) | 3 | Rebalanceo y abrir lugar (0 a 60). |
@@ -170,6 +170,8 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
   - El aula audiovisual (marcada para clubs) nunca recibe prácticas mientras tenga esa marca.
   - Física solo presencial: el cupo por sesión de Mi Instituto.
   - Física híbrida (con alumnos en línea): máximo 3 (sin pasar el cupo por sesión) y a lo más 2 en línea.
+  - **Física solo con alumnos en línea** (16-dic-2026): usa "Alumnos por sesión en línea" (3). Ejemplo: un teacher con 4 presenciales y otro
+    con 2 en línea y 1 presencial; para meter a otro en línea, el presencial pasa con el primero (5) y el segundo queda con 3 en línea.
   - **Aula virtual vacía** (16-dic-2026): necesita teacher programado a esa hora y solo se abre cuando el alumno ya no cabe en
     las aulas físicas (ni en otra virtual con alumnos). El equilibrio de pesos no la abre; al abrir lugar se prefiere un
     movimiento que no la use. Ya con alumnos, entra al balanceo como las demás.

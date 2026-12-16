@@ -7,13 +7,15 @@ namespace App\Support;
  * un teacher es la suma de los pesos de sus alumnos. Se busca que las cargas queden parejas.
  *
  * Trabaja con arreglos simples (no consulta la base):
- * - Aula: ['group' => 'physical'|'virtual', 'capacity' => int, 'teacher_id' => ?int], y opcionales 'hybrid_capacity' y
- *   'hybrid_max_online' (Mi Instituto; sin ellos, HYBRID_CAPACITY y HYBRID_MAX_ONLINE).
+ * - Aula: ['group' => 'physical'|'virtual', 'capacity' => int, 'teacher_id' => ?int], y opcionales 'hybrid_capacity',
+ *   'hybrid_max_online' (Mi Instituto; sin ellos, HYBRID_CAPACITY y HYBRID_MAX_ONLINE) y 'online_capacity'.
  * - Alumno (reservación): ['room' => ?string, 'weight' => int, 'online' => bool,
  *   'movable' => bool, 'excluded' => list<int>].
  *
  * Reglas de un aula:
- * - Física híbrida (con alumnos en línea): hasta su cupo híbrido (sin pasar su cupo) y a lo más los de línea que permite.
+ * - Física híbrida (presenciales y en línea): hasta su cupo híbrido (sin pasar su cupo) y a lo más los de línea que permite.
+ * - Física solo con alumnos en línea: los de una sesión en línea ('online_capacity', sin pasar su cupo); así, si su
+ *   presencial pasa a otra aula, cabe otro en línea.
  * - Física solo presencial y aula virtual: su cupo.
  * - Un aula virtual vacía está "cerrada": se abre solo cuando el alumno ya no cabe en las físicas ni en una virtual
  *   abierta (con alumnos). Ya abierta, entra al balanceo como las demás.
@@ -65,9 +67,15 @@ final class RoomBalancer
 
         $online = collect($items)->where('online', true)->count();
 
+        $maxOnline = $room['hybrid_max_online'] ?? self::HYBRID_MAX_ONLINE;
+
+        if ($room['group'] === 'physical' && $online === $count) {
+            return $count <= min(max($room['online_capacity'] ?? 0, $maxOnline), $room['capacity']);
+        }
+
         if ($room['group'] === 'physical' && $online > 0) {
             return $count <= min($room['hybrid_capacity'] ?? self::HYBRID_CAPACITY, $room['capacity'])
-                && $online <= ($room['hybrid_max_online'] ?? self::HYBRID_MAX_ONLINE);
+                && $online <= $maxOnline;
         }
 
         return $count <= $room['capacity'];
