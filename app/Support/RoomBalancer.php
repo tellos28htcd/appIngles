@@ -7,16 +7,17 @@ namespace App\Support;
  * un teacher es la suma de los pesos de sus alumnos. Se busca que las cargas queden parejas.
  *
  * Trabaja con arreglos simples (no consulta la base):
- * - Aula: ['group' => 'physical'|'virtual', 'capacity' => int, 'teacher_id' => ?int].
+ * - Aula: ['group' => 'physical'|'virtual', 'capacity' => int, 'teacher_id' => ?int], y opcionales 'hybrid_capacity' y
+ *   'hybrid_max_online' (Mi Instituto; sin ellos, HYBRID_CAPACITY y HYBRID_MAX_ONLINE).
  * - Alumno (reservación): ['room' => ?string, 'weight' => int, 'online' => bool,
  *   'movable' => bool, 'excluded' => list<int>].
  *
  * Reglas de un aula:
- * - Física híbrida (con alumnos en línea): máximo HYBRID_CAPACITY (sin pasar su cupo) y a lo más HYBRID_MAX_ONLINE en línea.
+ * - Física híbrida (con alumnos en línea): hasta su cupo híbrido (sin pasar su cupo) y a lo más los de línea que permite.
  * - Física solo presencial y aula virtual: su cupo.
  * - Nunca con un teacher que el alumno excluyó en su expediente.
- * - Con un alumno 'exclusive' (presentación 1 a 1), nadie más.
- * - Con un alumno 'only' (mentoría especial o entrega de material), solo alumnos de ese mismo tipo, hasta 'only_capacity'.
+ * - Con un alumno 'exclusive', nadie más.
+ * - Con un alumno 'only' (mentoría especial, entrega de material o presentación 1 a 1), solo alumnos de ese mismo tipo, hasta 'only_capacity'.
  */
 final class RoomBalancer
 {
@@ -45,13 +46,13 @@ final class RoomBalancer
             if ($room['teacher_id'] !== null && in_array($room['teacher_id'], $item['excluded'], true)) {
                 return false;
             }
-            // Presentación 1 a 1: el aula queda solo para ese alumno.
+            // El aula queda solo para ese alumno.
             if (($item['exclusive'] ?? false) && $count > 1) {
                 return false;
             }
         }
 
-        // Mentoría especial y entrega de material: el aula queda solo para ese tipo, hasta su cupo.
+        // Mentoría especial, entrega de material y presentación 1 a 1: el aula queda solo para ese tipo, hasta su cupo.
         $only = array_values(array_unique(array_map(fn (array $item) => (string) ($item['only'] ?? ''), $items)));
         if (count($only) > 1) {
             return false;
@@ -63,7 +64,8 @@ final class RoomBalancer
         $online = collect($items)->where('online', true)->count();
 
         if ($room['group'] === 'physical' && $online > 0) {
-            return $count <= min(self::HYBRID_CAPACITY, $room['capacity']) && $online <= self::HYBRID_MAX_ONLINE;
+            return $count <= min($room['hybrid_capacity'] ?? self::HYBRID_CAPACITY, $room['capacity'])
+                && $online <= ($room['hybrid_max_online'] ?? self::HYBRID_MAX_ONLINE);
         }
 
         return $count <= $room['capacity'];

@@ -276,10 +276,21 @@ final class AgendaService
             ->pluck('teacher_id')->map(fn ($id) => (int) $id)->all();
     }
 
-    /** Lugares de una aula virtual: su capacidad en Configuración → Aulas (o el cupo por sesión). */
+    /**
+     * Lugares de una aula virtual en práctica: los "Alumnos por sesión en línea" de Mi Instituto sin pasar la capacidad del
+     * aula (Configuración → Aulas); vacío, la capacidad del aula (o el cupo por sesión).
+     */
     private function virtualCapacity(School $school, Classroom $room): int
     {
-        return max(1, (int) ($room->capacity ?: $school->session_capacity ?: 1));
+        $capacity = (int) ($room->capacity ?: $school->online_capacity ?: $school->session_capacity ?: 1);
+
+        return max(1, $school->online_capacity ? min($capacity, $school->online_capacity) : $capacity);
+    }
+
+    /** Alumnos de un aula física con alumnos en línea (híbrida): el total de Mi Instituto, sin pasar el cupo del aula. */
+    private function hybridCapacity(School $school): int
+    {
+        return max(1, (int) ($school->hybrid_capacity ?? RoomBalancer::HYBRID_CAPACITY));
     }
 
     /**
@@ -343,7 +354,8 @@ final class AgendaService
         $rooms = [];
         foreach ($cells as $cell) {
             $rooms['c'.$cell->id] = ['group' => 'physical', 'capacity' => $this->cellCapacity($school, $cell), 'teacher_id' => $cell->teacher_id,
-                'cell_id' => $cell->id, 'classroom_id' => $cell->classroom_id, 'label' => __('agenda.room', ['name' => $cell->classroom?->name])];
+                'cell_id' => $cell->id, 'classroom_id' => $cell->classroom_id, 'label' => __('agenda.room', ['name' => $cell->classroom?->name]),
+                'hybrid_capacity' => $this->hybridCapacity($school), 'hybrid_max_online' => (int) ($school->hybrid_max_online ?? RoomBalancer::HYBRID_MAX_ONLINE)];
         }
 
         // Aulas virtuales: solo las que tienen un teacher programado en esa aula en la disponibilidad; él la atiende.
@@ -369,7 +381,7 @@ final class AgendaService
      * si se puede mover y si el aula queda solo para ella (presentación 1 a 1).
      *
      * @param  list<int>  $excluded
-     * @return array{room: ?string, weight: int, online: bool, movable: bool, excluded: list<int>, exclusive: bool, only: ?string, only_capacity: ?int}
+     * @return array{room: ?string, weight: int, online: bool, movable: bool, excluded: list<int>, only: ?string, only_capacity: ?int}
      */
     private function itemFor(School $school, Booking $booking, array $excluded): array
     {
@@ -379,10 +391,10 @@ final class AgendaService
         return [
             'room' => null,
             'weight' => ! $booking->kind->isPractice() ? 0 : ($catalog['configured'] ? (int) $weight : 1),
-            'exclusive' => $booking->kind->isExclusive(),
-            // Mentoría especial y entrega de material: el aula queda solo para ese tipo, hasta su cupo (Mi Instituto).
-            'only' => $booking->kind->ownsRoom() ? $booking->kind->value : null,
-            'only_capacity' => $booking->kind->roomCapacity($school),
+            // Mentoría especial, entrega de material y presentación 1 a 1: el aula queda solo para ese tipo, hasta su cupo
+            // (Mi Instituto; la presentación presencial, siempre 1).
+            'only' => $booking->kind->ownsRoom() || $booking->kind->isExclusive() ? $booking->kind->value : null,
+            'only_capacity' => $booking->kind->roomCapacity($school, $booking->modality),
             'online' => $booking->modality === ClubModality::Online,
             // Una reposición con el mismo teacher no se mueve en el balanceo.
             'movable' => $booking->status === BookingStatus::Booked && ! $booking->keeps_teacher,
@@ -463,12 +475,13 @@ final class AgendaService
         ]);
     }
 
-    /** ¿Todavía se balancea esa hora? Hasta REBALANCE_CUTOFF_MINUTES antes de que empiece (zona horaria de la escuela). */
+    /** ¿Todavía se balancea esa hora? Hasta los minutos de Mi Instituto antes de que empiece (zona horaria de la escuela). */
     private function beforeRebalanceCutoff(School $school, CarbonInterface $date, ScheduleSlot $slot): bool
     {
         $timezone = $school->timezone ?: config('appingles.timezone');
 
-        return CarbonImmutable::parse($date->toDateString().' '.$slot->starts_at, $timezone)->subMinutes(self::REBALANCE_CUTOFF_MINUTES)
+        return CarbonImmutable::parse($date->toDateString().' '.$slot->starts_at, $timezone)
+            ->subMinutes((int) ($school->rebalance_cutoff_minutes ?? self::REBALANCE_CUTOFF_MINUTES))
             ->isAfter(CarbonImmutable::now($timezone));
     }
 
@@ -904,10 +917,10 @@ final class AgendaService
         $perCell = $placed->whereNotNull('teacher_availability_id')->countBy('teacher_availability_id');
         $onlinePerCell = $placed->whereNotNull('teacher_availability_id')->where('modality', ClubModality::Online)->countBy('teacher_availability_id');
         $exclusiveCells = $placed->filter(fn (Booking $booking) => $booking->kind->isExclusive() || $booking->kind->ownsRoom())->pluck('teacher_availability_id')->filter()->all();
-        // Lugares de un aula física: su cupo; si ya es híbrida (con alumnos en línea), hasta 3 en total; con presentación 1 a 1,
+        // Lugares de un aula física: su cupo; si ya es híbrida (con alumnos en línea), hasta su total de Mi Instituto; con presentación 1 a 1,
         // mentoría especial o entrega de material, ninguno para práctica.
         $cellFree = fn (TeacherAvailability $cell) => in_array($cell->id, $exclusiveCells, true) ? 0 : max(0, ($onlinePerCell[$cell->id] ?? 0) > 0
-            ? min(RoomBalancer::HYBRID_CAPACITY, $this->cellCapacity($school, $cell)) - ($perCell[$cell->id] ?? 0)
+            ? min($this->hybridCapacity($school), $this->cellCapacity($school, $cell)) - ($perCell[$cell->id] ?? 0)
             : $this->cellCapacity($school, $cell) - ($perCell[$cell->id] ?? 0));
         $perClub = $placed->whereNotNull('club_session_id')->countBy('club_session_id');
         $key = fn ($model) => $model->date->toDateString().'|'.$model->schedule_slot_id;
@@ -1072,7 +1085,7 @@ final class AgendaService
         $probe = new Booking(['school_id' => $school->id, 'student_id' => $student->id, 'lesson_id' => $step['lesson_id'] ?? null,
             'activity_number' => $step['activity_number'] ?? null, 'kind' => $kind, 'modality' => ClubModality::InPerson, 'status' => BookingStatus::Booked]);
         $inPerson = $this->itemFor($school, $probe, $excluded);
-        $online = [...$inPerson, 'online' => true];
+        $online = [...$inPerson, 'online' => true, 'only_capacity' => $kind->roomCapacity($school, ClubModality::Online)];
         // Sin lugar libre, cuenta 1 si se le puede abrir moviendo a otro alumno (p. ej. uno en línea a un aula virtual).
         $seats = fn (array $item, ClubModality $modality) => (int) collect($this->targetRooms($state['rooms'], $modality))
             ->sum(fn (array $room, string $key) => RoomBalancer::seatsFor($room, RoomBalancer::itemsIn($state['items'], $key), $item))
@@ -1187,8 +1200,8 @@ final class AgendaService
             if ($club === null || ($kind === BookingKind::Club && ! $this->clubAllows($school, $club, $this->nextActivity($student, $path), $path, $student))) {
                 $fail('club_not_allowed');
             }
-            if ($kind === BookingKind::ClubPresentation && $this->clubPresentationTaken($club, $booking->id)) {
-                $fail('club_presentation_taken');
+            if ($kind === BookingKind::ClubPresentation && $this->clubPresentationSeats($school, $club, $booking->id) < 1) {
+                $fail('club_presentation_taken', ['max' => BookingKind::clubPresentationLimit($school, $club->modality)]);
             }
 
             // Field Trip: el alumno va al grupo de un teacher con lugar; lleno, a la lista de espera del club.
@@ -1265,8 +1278,9 @@ final class AgendaService
     private function checkKindLimits(School $school, Student $student, CarbonImmutable $date, BookingKind $kind, Collection $day, Closure $fail, ?int $exceptBookingId = null, ?int $slotId = null): void
     {
         // Mentoría especial y entrega de material: máximo de alumnos a la misma hora.
-        if ($slotId !== null && $kind->perSlotLimit() !== null && $this->slotKindCount($school, $date, $slotId, $kind, $exceptBookingId) >= $kind->perSlotLimit()) {
-            $fail('kind_slot_full', ['kind' => $kind->label(), 'max' => $kind->perSlotLimit()]);
+        $perSlot = $kind->perSlotLimit($school);
+        if ($slotId !== null && $perSlot !== null && $this->slotKindCount($school, $date, $slotId, $kind, $exceptBookingId) >= $perSlot) {
+            $fail('kind_slot_full', ['kind' => $kind->label(), 'max' => $perSlot]);
         }
 
         // Con caso especial manda solo su máximo (dailyLimit), no el de Mi Escuela.
@@ -1283,8 +1297,9 @@ final class AgendaService
                 ->whereBetween('date', [$date->startOfWeek(CarbonInterface::MONDAY)->toDateString(), $date->endOfWeek(CarbonInterface::SUNDAY)->toDateString()])
                 ->when($exceptBookingId !== null, fn ($query) => $query->whereKeyNot($exceptBookingId))->count();
 
-            if ($week >= BookingKind::MENTORING_PER_WEEK) {
-                $fail('mentoring_week', ['max' => BookingKind::MENTORING_PER_WEEK]);
+            $max = max(1, (int) ($school->mentoring_per_week ?? 3));
+            if ($week >= $max) {
+                $fail('mentoring_week', ['max' => $max]);
             }
         }
     }
@@ -1299,11 +1314,13 @@ final class AgendaService
         return $day->filter(fn (Booking $booking) => $booking->kind->countsTowardsDailyLimit($school))->count();
     }
 
-    /** El club ya tiene su presentación (máximo una por club). */
-    private function clubPresentationTaken(ClubSession $club, ?int $exceptBookingId = null): bool
+    /** Presentaciones que todavía admite el club (máximo por club de Mi Instituto, presencial o en línea). */
+    private function clubPresentationSeats(School $school, ClubSession $club, ?int $exceptBookingId = null): int
     {
-        return Booking::withoutGlobalScope('school')->where('club_session_id', $club->id)->where('kind', BookingKind::ClubPresentation)
-            ->where('is_waitlist', false)->active()->when($exceptBookingId !== null, fn ($query) => $query->whereKeyNot($exceptBookingId))->exists();
+        $taken = Booking::withoutGlobalScope('school')->where('club_session_id', $club->id)->where('kind', BookingKind::ClubPresentation)
+            ->where('is_waitlist', false)->active()->when($exceptBookingId !== null, fn ($query) => $query->whereKeyNot($exceptBookingId))->count();
+
+        return max(0, BookingKind::clubPresentationLimit($school, $club->modality) - $taken);
     }
 
     /** Reservaciones activas (sin lista de espera) de ese tipo a esa hora en la escuela. */
@@ -1336,14 +1353,15 @@ final class AgendaService
             }
             [$inPerson, $online] = $this->seatsFor($school, $student, null, $date, $slot, $excluded, $kind);
 
-            // Máximo de alumnos a la misma hora (mentoría y material: 2, entre presencial y en línea).
-            if ($kind->perSlotLimit() !== null) {
-                $remaining = max(0, $kind->perSlotLimit() - $this->slotKindCount($school, $date, $slot->id, $kind));
+            // Máximo de alumnos a la misma hora (mentoría y material, Mi Instituto; entre presencial y en línea).
+            $perSlot = $kind->perSlotLimit($school);
+            if ($perSlot !== null) {
+                $remaining = max(0, $perSlot - $this->slotKindCount($school, $date, $slot->id, $kind));
                 [$inPerson, $online] = [min($inPerson, $remaining), min($online, $remaining)];
 
                 if ($remaining === 0) {
                     $options[] = ['kind' => $kind->value, 'modality' => ClubModality::InPerson->value, 'club_session_id' => null, 'label' => $kind->label(), 'free' => 0, 'waitlist' => false,
-                        'blocked' => __('agenda.blocked.per_hour', ['max' => $kind->perSlotLimit()])];
+                        'blocked' => __('agenda.blocked.per_hour', ['max' => $perSlot])];
 
                     continue;
                 }
@@ -1361,12 +1379,13 @@ final class AgendaService
 
         foreach ($turn === null ? [] : $clubs as $club) {
             $seats = $this->clubFreeSeats($school, $club);
-            // Una sola presentación por club: si ya la tiene, sale deshabilitada con el motivo.
-            $taken = $this->clubPresentationTaken($club);
+            // Con sus presentaciones completas (Mi Instituto) sale deshabilitada con el motivo.
+            $left = $this->clubPresentationSeats($school, $club);
+            $taken = $left < 1;
 
             if ($seats > 0 || $taken) {
                 $options[] = ['kind' => BookingKind::ClubPresentation->value, 'modality' => $club->modality->value, 'club_session_id' => $club->id,
-                    'label' => __('agenda.option_club_presentation', ['code' => $club->code]), 'code' => $club->code, 'free' => $taken ? 0 : $seats, 'waitlist' => false,
+                    'label' => __('agenda.option_club_presentation', ['code' => $club->code]), 'code' => $club->code, 'free' => min($seats, $left), 'waitlist' => false,
                     'blocked' => $taken ? __('agenda.blocked.presentation_taken') : null];
             }
         }
@@ -1637,7 +1656,9 @@ final class AgendaService
                 continue;
             }
             // En un aula virtual el alumno va en línea.
-            $probe = [...$item, 'online' => $item['online'] || $room['group'] === 'virtual', 'excluded' => $key === $current ? [] : $excluded];
+            $online = $item['online'] || $room['group'] === 'virtual';
+            $probe = [...$item, 'online' => $online, 'excluded' => $key === $current ? [] : $excluded,
+                'only_capacity' => $booking->kind->roomCapacity($school, $online ? ClubModality::Online : ClubModality::InPerson)];
             $free = RoomBalancer::seatsFor($room, RoomBalancer::itemsIn($state['items'], $key), $probe);
 
             if ($free > 0 || $key === $current) {

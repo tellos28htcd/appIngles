@@ -328,7 +328,7 @@ return [
         'duplicate' => 'Ya tiene una reservación a esa hora.',
         'daily_limit' => 'Llegó al límite de :hours prácticas por día (según su asistencia de sus últimas 3 prácticas). Los clubs no cuentan.',
         'daily_limit_special' => 'Llegó a su máximo de :hours prácticas por día (caso especial del expediente).',
-        'club_presentation_taken' => 'Ese club ya tiene una presentación (solo una por club).',
+        'club_presentation_taken' => 'Ese club ya tiene sus presentaciones (máximo :max por club).',
         'max_sessions' => 'Llegó al máximo de :max prácticas por día.',
         'max_clubs' => 'Llegó al máximo de :max clubs por día.',
         'club_not_allowed' => 'Ese club no corresponde a su nivel o avance.',

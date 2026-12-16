@@ -270,7 +270,8 @@ class AgendaTest extends TestCase
     public function test_mentoring_and_material_take_a_room_only_for_them_up_to_the_school_capacity(): void
     {
         $this->school->update(['session_capacity' => 5]);
-        $this->assertSame([1, 1], [$this->school->refresh()->mentoring_capacity, $this->school->material_capacity]);
+        $this->assertSame([2, 1], [$this->school->refresh()->mentoring_capacity, $this->school->material_capacity]);
+        $this->school->update(['mentoring_capacity' => 1]);
         $this->actingAs($this->user(Role::RECEPTION));
         [$ana, $luis, $sofia, $pedro] = [$this->student(), $this->student(), $this->student(), $this->student()];
 
@@ -331,7 +332,7 @@ class AgendaTest extends TestCase
                 'kind' => BookingKind::Mentoring, 'modality' => 'in_person', 'status' => BookingStatus::Booked]);
         }
         $this->receptionBooks($ana, 9, 'mentoring')
-            ->assertDispatched('toast', type: 'error', message: __('agenda.validation.mentoring_week', ['max' => BookingKind::MENTORING_PER_WEEK]));
+            ->assertDispatched('toast', type: 'error', message: __('agenda.validation.mentoring_week', ['max' => 3]));
 
         // Mentoría especial y entrega de material: máximo 2 alumnos a la misma hora (presencial y en línea juntos). Con
         // cupo 2 por aula en Mi Instituto, cada tipo usa una sola aula (solo para él).
@@ -652,6 +653,103 @@ class AgendaTest extends TestCase
             ->map(fn (KardexEntry $entry) => [$entry->activity_number, $entry->is_pending])->all());
     }
 
+    public function test_the_agenda_reads_the_special_limits_of_my_school(): void
+    {
+        $this->presentationCatalog();
+        $this->actingAs($this->user(Role::RECEPTION));
+        $ana = $this->student();
+        Booking::create(['school_id' => $this->school->id, 'student_id' => $ana->id, 'date' => '2026-07-28', 'schedule_slot_id' => $this->slots[9]->id,
+            'kind' => BookingKind::Mentoring, 'modality' => 'in_person', 'status' => BookingStatus::Booked]);
+
+        // Mentorías por semana: 1 (ya tiene una).
+        $this->school->update(['mentoring_per_week' => 1]);
+        $this->receptionBooks($ana, 9, 'mentoring')->assertDispatched('toast', type: 'error', message: __('agenda.validation.mentoring_week', ['max' => 1]));
+
+        // Mentorías a la misma hora en todo el instituto: 1.
+        $this->school->update(['special_per_slot' => 1]);
+        $this->receptionBooks($this->student(), 9, 'mentoring')->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($this->student(), 9, 'mentoring')
+            ->assertDispatched('toast', type: 'error', message: __('agenda.validation.kind_slot_full', ['kind' => __('agenda.kinds.mentoring'), 'max' => 1]));
+
+        // Presentaciones por club presencial: 2; la de en línea no cambia la presencial.
+        $session = $this->clubSession(10);
+        $this->school->update(['club_presentation_capacity' => 2, 'online_club_presentation_capacity' => 1]);
+        foreach (['success', 'success', 'error'] as $type) {
+            $this->receptionBooks($this->studentUpTo(6), 10, 'club_presentation', 'in_person', $session->id)->assertDispatched('toast', type: $type);
+        }
+        // En un club en línea manda su propio campo.
+        Booking::where('club_session_id', $session->id)->delete();
+        $session->update(['modality' => 'online']);
+        foreach (['success', 'error'] as $type) {
+            $this->receptionBooks($this->studentUpTo(6), 10, 'club_presentation', 'online', $session->id)->assertDispatched('toast', type: $type);
+        }
+    }
+
+    public function test_online_mentoring_and_online_presentations_share_a_room_up_to_my_school(): void
+    {
+        $this->presentationCatalog();
+        $this->school->update(['session_capacity' => 5, 'special_per_slot' => 5, 'mentoring_capacity' => 1, 'online_mentoring_capacity' => 2, 'online_presentation_capacity' => 2]);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        // Mentoría en línea: 2 en la misma aula. La presencial (1) toma la otra aula y ya no cabe una segunda.
+        foreach ([1, 2] as $i) {
+            $this->receptionBooks($this->student(), 9, 'mentoring', 'online')->assertDispatched('toast', type: 'success');
+        }
+        $this->assertSame(1, Booking::where('schedule_slot_id', $this->slots[9]->id)->distinct()->count('classroom_id'));
+        $this->receptionBooks($this->student(), 9, 'mentoring')->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($this->student(), 9, 'mentoring')->assertDispatched('toast', type: 'error', message: __('agenda.validation.full'));
+
+        // Presentación 1 a 1 en línea: 2 en la misma aula; la presencial sigue siendo de un solo alumno.
+        foreach ([1, 2] as $i) {
+            $this->receptionBooks($this->studentUpTo(6), 10, 'presentation', 'online')->assertDispatched('toast', type: 'success');
+        }
+        $this->assertSame(1, Booking::where('schedule_slot_id', $this->slots[10]->id)->distinct()->count('classroom_id'));
+        $this->receptionBooks($this->studentUpTo(6), 10, 'presentation')->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($this->studentUpTo(6), 10, 'presentation')->assertDispatched('toast', type: 'error', message: __('agenda.validation.no_free_room'));
+    }
+
+    public function test_the_hybrid_capacity_of_my_school_lets_the_system_join_online_students_to_open_a_seat(): void
+    {
+        $this->school->update(['session_capacity' => 5]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        // Ejemplo de las 20:00: dos aulas híbridas llenas (2 en línea + 1 presencial, y 1 en línea + 2 presenciales).
+        foreach (['online', 'online', 'in_person'] as $modality) {
+            $this->seat($this->student(), $melissa, 1)->update(['modality' => $modality]);
+        }
+        $this->seat($this->student(), $dulce, 1)->update(['modality' => 'online']);
+        $this->seat($this->student(), $dulce, 1);
+        $this->seat($this->student(), $dulce, 1);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        // Con 3 en total y 2 en línea no hay movimiento que sirva.
+        $jonathan = $this->student();
+        $this->receptionBooks($jonathan, 9)->assertDispatched('toast', type: 'error');
+
+        // Con 4 en total y 3 en línea, uno de los de línea pasa a la otra aula y Jonathan entra: 4 y 3, todos con lugar.
+        $this->school->update(['hybrid_capacity' => 4, 'hybrid_max_online' => 3]);
+        $this->receptionBooks($jonathan, 9)->assertDispatched('toast', type: 'success');
+        $this->assertFalse(Booking::where('student_id', $jonathan->id)->sole()->is_waitlist);
+        $this->assertSame([3, 4], Booking::active()->where('is_waitlist', false)->get()->countBy('teacher_id')->sort()->values()->all());
+    }
+
+    public function test_the_minutes_before_class_to_stop_moving_students_come_from_my_school(): void
+    {
+        $this->school->update(['session_capacity' => 5]);
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        foreach (range(1, 4) as $i) {
+            $this->seat($this->student(), $melissa, 1);
+        }
+        $service = app(AgendaService::class);
+        $date = CarbonImmutable::parse(self::MONDAY);
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 08:50', 'America/Mexico_City'));
+
+        // Faltan 10 minutos: con 15 ya no mueve; con 3 equilibra.
+        $this->school->update(['rebalance_cutoff_minutes' => 15]);
+        $this->assertSame(0, $service->rebalance($this->school, $date, $this->slots[9], null));
+        $this->school->update(['rebalance_cutoff_minutes' => 3]);
+        $this->assertSame(2, $service->rebalance($this->school, $date, $this->slots[9], null));
+    }
+
     public function test_a_club_takes_only_one_presentation(): void
     {
         $this->actingAs($this->user(Role::RECEPTION));
@@ -660,7 +758,7 @@ class AgendaTest extends TestCase
 
         $this->receptionBooks($this->studentUpTo(6), 10, 'club_presentation', 'in_person', $session->id)->assertDispatched('toast', type: 'success');
         $this->receptionBooks($this->studentUpTo(6), 10, 'club_presentation', 'in_person', $session->id)
-            ->assertDispatched('toast', type: 'error', message: __('agenda.validation.club_presentation_taken'));
+            ->assertDispatched('toast', type: 'error', message: __('agenda.validation.club_presentation_taken', ['max' => 1]));
         // El club sigue con lugar para alumnos normales.
         $this->receptionBooks($this->student(), 10, 'club', 'in_person', $session->id)->assertDispatched('toast', type: 'success');
 

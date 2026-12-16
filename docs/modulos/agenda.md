@@ -34,7 +34,22 @@ recepción (Agenda) y el alumno (Mi aprendizaje → Agendar clase / Agendar club
 |---|---|
 | Cupo de alumnos por sesión | Cupo de cada aula en práctica. Si el aula tiene menos cupo, se usa el del aula. |
 
-El cupo de clubs (presenciales y en línea) y de aulas virtuales es la **capacidad de cada aula** en Configuración →
+**Reglas de la agenda** (16-dic-2026; antes fijas en el código; `School::AGENDA_RULES`). Si otra parte de este documento
+menciona uno de estos valores como fijo, manda Mi Instituto:
+
+| Campo | Omisión | Uso |
+|---|---|---|
+| Alumnos por sesión en línea (`online_capacity`) | 3 | Cupo de práctica de cada aula virtual, sin pasar la capacidad del aula. Vacío: la capacidad del aula. |
+| Alumnos por sesión híbrida, total (`hybrid_capacity`) | 3 | Presenciales y en línea juntos, sin pasar el cupo por sesión. |
+| Alumnos en línea en sesión híbrida (`hybrid_max_online`) | 2 | No más que el total de la híbrida. |
+| Minutos antes de la práctica para dejar de mover alumnos (`rebalance_cutoff_minutes`) | 3 | Rebalanceo y abrir lugar (0 a 60). |
+| Mentorías especiales por semana (`mentoring_per_week`) | 3 | Por alumno, de lunes a domingo. |
+| Mentorías y entregas de material a la misma hora (`special_per_slot`) | 2 | En todo el instituto, de cada tipo. |
+| Alumnos por aula en mentoría especial, presencial / en línea (`mentoring_capacity`, `online_mentoring_capacity`) | 2 / 2 | El aula queda solo para mentoría. |
+| Alumnos por aula en presentación 1 a 1 en línea (`online_presentation_capacity`) | 1 | La presencial es siempre de 1. |
+| Presentaciones por club, presencial / en línea (`club_presentation_capacity`, `online_club_presentation_capacity`) | 1 / 1 | Alumnos que presentan en un mismo club. |
+
+El cupo de clubs (presenciales y en línea) es la **capacidad de cada aula** en Configuración →
 Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales con teacher programado a esa hora.
 (Los campos "Cupo de alumnos por club", "Alumnos por aula virtual" y "Aulas virtuales por horario" se quitaron el
 18-nov-2026.)

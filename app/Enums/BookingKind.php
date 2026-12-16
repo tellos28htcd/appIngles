@@ -23,14 +23,14 @@ enum BookingKind: string
         'special' => ['mentoring', 'material', 'presentation', 'club_presentation'],
     ];
 
-    /** Máximo de mentorías especiales por semana (lunes a domingo). */
-    public const MENTORING_PER_WEEK = 3;
-
-    /** Máximo de alumnos a la misma hora (mentoría especial y entrega de material: 2); null = sin límite propio. */
-    public function perSlotLimit(): ?int
+    /**
+     * Máximo de alumnos a la misma hora en todo el instituto (mentoría especial y entrega de material, cada una; Mi
+     * Instituto); null = sin límite propio.
+     */
+    public function perSlotLimit(School $school): ?int
     {
         return match ($this) {
-            self::Mentoring, self::Material => 2,
+            self::Mentoring, self::Material => max(1, (int) ($school->special_per_slot ?? 2)),
             default => null,
         };
     }
@@ -58,7 +58,13 @@ enum BookingKind: string
         return $this === self::Session;
     }
 
-    /** El aula queda solo para ese alumno a esa hora. */
+    /** Presentaciones (alumnos) que admite un club según su modalidad (Mi Instituto). */
+    public static function clubPresentationLimit(School $school, ClubModality $modality): int
+    {
+        return max(1, (int) ($modality === ClubModality::Online ? $school->online_club_presentation_capacity : $school->club_presentation_capacity));
+    }
+
+    /** El aula queda solo para ese alumno a esa hora (en línea, hasta las presentaciones por aula de Mi Instituto). */
     public function isExclusive(): bool
     {
         return $this === self::Presentation;
@@ -73,11 +79,14 @@ enum BookingKind: string
         return in_array($this, [self::Mentoring, self::Material], true);
     }
 
-    /** Alumnos por aula de este tipo (Mi Instituto); null = el cupo normal del aula. */
-    public function roomCapacity(School $school): ?int
+    /** Alumnos por aula de este tipo según la modalidad (Mi Instituto); null = el cupo normal del aula. */
+    public function roomCapacity(School $school, ClubModality $modality): ?int
     {
+        $online = $modality === ClubModality::Online;
+
         return match ($this) {
-            self::Mentoring => max(1, (int) ($school->mentoring_capacity ?? 1)),
+            self::Mentoring => max(1, (int) (($online ? $school->online_mentoring_capacity : $school->mentoring_capacity) ?? 2)),
+            self::Presentation => $online ? max(1, (int) ($school->online_presentation_capacity ?? 1)) : 1,
             self::Material => max(1, (int) ($school->material_capacity ?? 1)),
             default => null,
         };

@@ -29,6 +29,8 @@ use Illuminate\Support\Str;
     'session_capacity', 'timezone', 'currency',
     'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress',
     'course_end_from', 'self_booking', 'max_sessions_scope', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'material_counts_as_practice', 'online_club_capacity', 'failed_activity_policy', 'club_min_lesson_number', 'access_expiry_days', 'waitlist_offer_minutes',
+    'mentoring_per_week', 'special_per_slot', 'online_mentoring_capacity', 'online_capacity', 'hybrid_capacity', 'hybrid_max_online',
+    'rebalance_cutoff_minutes', 'online_presentation_capacity', 'club_presentation_capacity', 'online_club_presentation_capacity',
     'status',
 ])]
 class School extends Model
@@ -37,6 +39,22 @@ class School extends Model
     use Auditable, HasFactory;
 
     public const MAX_SESSION_CAPACITY = 6;
+
+    /** Reglas de la Agenda (Mi Instituto): campo => [mínimo, máximo]. */
+    public const AGENDA_RULES = [
+        'online_capacity' => [1, 99],
+        'hybrid_capacity' => [1, self::MAX_SESSION_CAPACITY],
+        'hybrid_max_online' => [1, self::MAX_SESSION_CAPACITY],
+        'rebalance_cutoff_minutes' => [0, 60],
+        'mentoring_per_week' => [1, 99],
+        'special_per_slot' => [1, 99],
+        'mentoring_capacity' => [1, self::MAX_SESSION_CAPACITY],
+        'online_mentoring_capacity' => [1, self::MAX_SESSION_CAPACITY],
+        'material_capacity' => [1, self::MAX_SESSION_CAPACITY],
+        'online_presentation_capacity' => [1, self::MAX_SESSION_CAPACITY],
+        'club_presentation_capacity' => [1, 99],
+        'online_club_presentation_capacity' => [1, 99],
+    ];
 
     protected function casts(): array
     {
@@ -61,6 +79,16 @@ class School extends Model
             'club_min_lesson_number' => 'integer',
             'access_expiry_days' => 'integer',
             'waitlist_offer_minutes' => 'integer',
+            'mentoring_per_week' => 'integer',
+            'special_per_slot' => 'integer',
+            'online_mentoring_capacity' => 'integer',
+            'online_capacity' => 'integer',
+            'hybrid_capacity' => 'integer',
+            'hybrid_max_online' => 'integer',
+            'rebalance_cutoff_minutes' => 'integer',
+            'online_presentation_capacity' => 'integer',
+            'club_presentation_capacity' => 'integer',
+            'online_club_presentation_capacity' => 'integer',
             'last_folio_series_a' => 'integer',
             'last_folio_series_b' => 'integer',
             'last_enrollment_sequence' => 'integer',

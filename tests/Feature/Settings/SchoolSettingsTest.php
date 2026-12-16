@@ -79,21 +79,48 @@ class SchoolSettingsTest extends TestCase
     {
         $this->actingAs($this->user(Role::SCHOOL_ADMIN, $this->schoolA));
 
-        // Normalmente 1 alumno por aula; el administrador lo cambia (mínimo 1).
-        Livewire::test(MySchool::class)->assertSet('form.mentoring_capacity', 1)->assertSet('form.material_capacity', 1)
+        // Mentoría 2 y material 1 por omisión; el administrador los cambia (mínimo 1).
+        Livewire::test(MySchool::class)->assertSet('form.mentoring_capacity', 2)->assertSet('form.material_capacity', 1)
             ->set('form.mentoring_capacity', 0)->call('save')->assertHasErrors('form.mentoring_capacity')
             ->assertSet('form.material_counts_as_practice', true)
             // Minutos para aceptar el lugar de la lista de espera: 10 por omisión, máximo 10.
             ->assertSet('form.waitlist_offer_minutes', 10)->set('form.waitlist_offer_minutes', 11)->call('save')->assertHasErrors('form.waitlist_offer_minutes')
             ->set('form.waitlist_offer_minutes', 5)
-            ->set('form.mentoring_capacity', 2)->set('form.material_capacity', 3)->set('form.material_counts_as_practice', false)->set('form.access_expiry_days', 30)->call('save')->assertHasNoErrors();
+            ->set('form.mentoring_capacity', 4)->set('form.material_capacity', 3)->set('form.material_counts_as_practice', false)->set('form.access_expiry_days', 30)->call('save')->assertHasNoErrors();
 
-        $this->assertSame([2, 3], [$this->schoolA->fresh()->mentoring_capacity, $this->schoolA->fresh()->material_capacity]);
-        $this->assertSame([1, 1], [$this->schoolB->fresh()->mentoring_capacity, $this->schoolB->fresh()->material_capacity]);
+        $this->assertSame([4, 3], [$this->schoolA->fresh()->mentoring_capacity, $this->schoolA->fresh()->material_capacity]);
+        $this->assertSame([2, 1], [$this->schoolB->fresh()->mentoring_capacity, $this->schoolB->fresh()->material_capacity]);
         $this->assertFalse($this->schoolA->fresh()->material_counts_as_practice);
         $this->assertTrue($this->schoolB->fresh()->material_counts_as_practice);
         $this->assertSame([30, null], [$this->schoolA->fresh()->access_expiry_days, $this->schoolB->fresh()->access_expiry_days]);
         $this->assertSame([5, 10], [$this->schoolA->fresh()->waitlist_offer_minutes, $this->schoolB->fresh()->waitlist_offer_minutes]);
+    }
+
+    public function test_the_admin_sets_the_agenda_rules_of_their_school_only(): void
+    {
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN, $this->schoolA));
+        $defaults = ['mentoring_per_week' => 3, 'special_per_slot' => 2, 'hybrid_capacity' => 3, 'hybrid_max_online' => 2, 'rebalance_cutoff_minutes' => 3,
+            'online_capacity' => 3, 'online_mentoring_capacity' => 2, 'online_presentation_capacity' => 1, 'club_presentation_capacity' => 1,
+            'online_club_presentation_capacity' => 1];
+        $values = ['mentoring_per_week' => 4, 'special_per_slot' => 6, 'hybrid_capacity' => 5, 'hybrid_max_online' => 4, 'rebalance_cutoff_minutes' => 0,
+            'online_capacity' => null, 'online_mentoring_capacity' => 3, 'online_presentation_capacity' => 2, 'club_presentation_capacity' => 3,
+            'online_club_presentation_capacity' => 2];
+
+        $page = Livewire::test(MySchool::class)->assertSee(__('schools.sections.agenda'));
+        foreach ($defaults as $field => $value) {
+            $page->assertSet("form.$field", $value)->assertSee(__("schools.fields.$field"));
+        }
+
+        // Los de línea no pueden pasar del total de la híbrida, y los límites no se dejan vacíos.
+        $page->set('form.hybrid_max_online', 4)->set('form.mentoring_per_week', null)->call('save')->assertHasErrors(['form.hybrid_max_online', 'form.mentoring_per_week']);
+
+        foreach ($values as $field => $value) {
+            $page->set("form.$field", $value);
+        }
+        $page->call('save')->assertHasNoErrors();
+
+        $this->assertEquals($values, $this->schoolA->fresh()->only(array_keys($values)));
+        $this->assertEquals($defaults, $this->schoolB->fresh()->only(array_keys($defaults)));
     }
 
     public function test_other_roles_cannot_edit_my_school(): void

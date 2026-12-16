@@ -165,12 +165,6 @@
                                  wire:model="form.max_sessions_scope" />
                     <x-ui.input name="form.max_sessions" type="number" :label="__('schools.fields.max_sessions')" wire:model="form.max_sessions" min="1" max="99" inputmode="numeric" class="tabular-nums" />
                     <x-ui.input name="form.max_clubs" type="number" :label="__('schools.fields.max_clubs')" wire:model="form.max_clubs" min="1" max="99" inputmode="numeric" class="tabular-nums" />
-                    <div class="grid gap-4 sm:grid-cols-2">
-                        @foreach (['mentoring_capacity', 'material_capacity'] as $field)
-                            <x-ui.input name="form.{{ $field }}" type="number" :label="__('schools.fields.'.$field)" :hint="__('schools.fields.dedicated_room_hint')"
-                                        wire:model="form.{{ $field }}" min="1" max="{{ \App\Models\School::MAX_SESSION_CAPACITY }}" inputmode="numeric" class="tabular-nums" required />
-                        @endforeach
-                    </div>
                     <x-ui.input name="form.online_club_capacity" type="number" :label="__('schools.fields.online_club_capacity')" :hint="__('schools.fields.online_club_capacity_hint')"
                                 wire:model="form.online_club_capacity" min="1" max="99" inputmode="numeric" class="tabular-nums" />
                     <x-ui.choice name="form.failed_activity_policy" :label="__('schools.fields.failed_activity_policy')"
@@ -183,6 +177,16 @@
                     <x-ui.input name="form.waitlist_offer_minutes" type="number" :label="__('schools.fields.waitlist_offer_minutes')" :hint="__('schools.fields.waitlist_offer_minutes_hint')"
                                 wire:model="form.waitlist_offer_minutes" min="1" max="10" inputmode="numeric" class="tabular-nums" required />
                 </div>
+            </div>
+        </x-ui.card>
+
+        {{-- Reglas de la agenda --}}
+        <x-ui.card :title="__('schools.sections.agenda')" :description="__('schools.sections.agenda_hint')">
+            <div class="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+                @foreach (\App\Models\School::AGENDA_RULES as $field => [$min, $max])
+                    <x-ui.input name="form.{{ $field }}" type="number" :label="__('schools.fields.'.$field)" :hint="__('schools.fields.'.$field.'_hint')"
+                                wire:model="form.{{ $field }}" min="{{ $min }}" max="{{ $max }}" inputmode="numeric" class="tabular-nums" :required="$field !== 'online_capacity'" />
+                @endforeach
             </div>
         </x-ui.card>
 

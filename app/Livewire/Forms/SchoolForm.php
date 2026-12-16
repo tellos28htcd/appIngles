@@ -91,9 +91,33 @@ class SchoolForm extends Form
     public ?int $max_clubs = null;
 
     /** Alumnos por aula en mentoría especial y en entrega de material (el aula queda solo para ese tipo). */
-    public int $mentoring_capacity = 1;
+    public ?int $mentoring_capacity = 2;
 
-    public int $material_capacity = 1;
+    public ?int $online_mentoring_capacity = 2;
+
+    public ?int $material_capacity = 1;
+
+    /** Mentorías especiales por alumno a la semana; alumnos de cada tipo especial a la misma hora en todo el instituto. */
+    public ?int $mentoring_per_week = 3;
+
+    public ?int $special_per_slot = 2;
+
+    /** Alumnos por aula virtual en práctica (vacío = la capacidad del aula) y por aula híbrida (total y en línea). */
+    public ?int $online_capacity = 3;
+
+    public ?int $hybrid_capacity = 3;
+
+    public ?int $hybrid_max_online = 2;
+
+    /** Minutos antes de la clase en que se deja de mover alumnos para equilibrar. */
+    public ?int $rebalance_cutoff_minutes = 3;
+
+    /** Presentaciones por aula (1 a 1 en línea) y por club (presencial y en línea). */
+    public ?int $online_presentation_capacity = 1;
+
+    public ?int $club_presentation_capacity = 1;
+
+    public ?int $online_club_presentation_capacity = 1;
 
     /** ¿La entrega de material cuenta como hora de práctica del día? */
     public bool $material_counts_as_practice = true;
@@ -118,8 +142,9 @@ class SchoolForm extends Form
         $this->fill([
             ...$school->only([
                 'code', 'enrollment_prefix', 'name', 'state_id', 'municipality_id', 'last_folio_series_a', 'last_folio_series_b',
-                'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'online_club_capacity', 'club_min_lesson_number', 'access_expiry_days', 'waitlist_offer_minutes',
+                'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'online_club_capacity', 'club_min_lesson_number', 'access_expiry_days', 'waitlist_offer_minutes',
                 'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress', 'material_counts_as_practice',
+                ...array_keys(School::AGENDA_RULES),
             ]),
             ...array_map(fn ($value) => (string) $value, $school->only([
                 'street', 'exterior_number', 'interior_number', 'neighborhood', 'postal_code', 'phone', 'rfc', 'legal_name',
@@ -173,8 +198,11 @@ class SchoolForm extends Form
             'max_sessions_scope' => ['required', Rule::enum(MaxSessionsScope::class)],
             'max_sessions' => ['nullable', 'integer', 'min:1', 'max:99'],
             'max_clubs' => ['nullable', 'integer', 'min:1', 'max:99'],
-            'mentoring_capacity' => ['required', 'integer', 'min:1', 'max:'.School::MAX_SESSION_CAPACITY],
-            'material_capacity' => ['required', 'integer', 'min:1', 'max:'.School::MAX_SESSION_CAPACITY],
+            ...collect(School::AGENDA_RULES)->map(fn (array $range, string $field) => [
+                $field === 'online_capacity' ? 'nullable' : 'required', 'integer', "min:{$range[0]}", "max:{$range[1]}",
+                // Los de línea no pueden ser más que el total del aula híbrida.
+                ...($field === 'hybrid_max_online' ? ['lte:hybrid_capacity'] : []),
+            ])->all(),
             'online_club_capacity' => ['nullable', 'integer', 'min:1', 'max:99'],
             'failed_activity_policy' => ['required', Rule::enum(FailedActivityPolicy::class)],
             'club_min_lesson_number' => ['nullable', 'integer', Rule::in(array_keys($this->lessonOptions()))],
@@ -187,6 +215,7 @@ class SchoolForm extends Form
     protected function messages(): array
     {
         return [
+            'hybrid_max_online.lte' => __('schools.validation.hybrid_max_online'),
             'municipality_id.exists' => __('schools.validation.municipality_state'),
             'rfc.regex' => __('schools.validation.rfc'),
             'brand_primary.regex' => __('schools.validation.color'),
