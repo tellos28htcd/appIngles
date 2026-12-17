@@ -380,6 +380,37 @@ class KardexGradesTest extends TestCase
         $this->assertSame([], $notes());
     }
 
+    public function test_every_observation_without_a_grade_repeats_the_activity_in_the_next_booked_hours(): void
+    {
+        $this->travelTo(CarbonImmutable::parse(self::TODAY.' 09:40', 'America/Mexico_City'));
+        $this->actingAs($this->teacherUser($this->melissa));
+        $kardex = app(KardexService::class);
+
+        foreach (['No avanzó', 'Pendiente de completar', 'Pendiente de revisar', 'Repetir', 'Sección A completada', 'Revisar correcciones', 'Completar correcciones', 'Material extra'] as $reason) {
+            $user = $this->user(Role::STUDENT);
+            $student = Student::factory()->create(['school_id' => $this->school->id, 'user_id' => $user->id]);
+            $first = $this->booking($student, $this->melissa, 2);
+            $next = $this->booking($student, $this->dulce, 3, 10);
+            $later = $this->booking($student, $this->melissa, 4, 9, '2026-07-28');
+            Booking::whereKey([$next->id, $later->id])->update(['status' => BookingStatus::Booked]);
+
+            Livewire::test(GradesDay::class)->call('open', $first->id)->set('observations', [(string) $this->reasons[$reason]->id, '', ''])->call('save')->assertHasNoErrors();
+
+            // La siguiente hora repite la A2 con su mensaje y la otra toma la A3; avisa al alumno.
+            $this->assertSame([2, 2, 3], [$first->refresh()->activity_number, $next->refresh()->activity_number, $later->refresh()->activity_number], $reason);
+            $note = $kardex->previousNotes(Booking::where('student_id', $student->id)->with('slot')->get());
+            $this->assertSame([$next->id], array_keys($note));
+            $this->assertSame(['L1-L1-A2-1P', $reason], [$note[$next->id]['practice'], $note[$next->id]['reason']]);
+            $this->assertEqualsCanonicalizing(['L1-L1-A3-M', 'L1-L1-A4-WS'], $user->notifications->map(fn ($message) => $message->data['before'])->all());
+        }
+
+        // Otra vez sin calificar: guardar lo mismo no recorre nada; al calificar la A2 avanzan de nuevo.
+        Livewire::test(GradesDay::class)->call('open', $first->id)->call('save')->assertHasNoErrors();
+        $this->assertSame([2, 3], [$next->refresh()->activity_number, $later->refresh()->activity_number]);
+        Livewire::test(GradesDay::class)->call('open', $first->id)->set('grades', [(string) $this->grades['F']->id, '', ''])->call('save')->assertHasNoErrors();
+        $this->assertSame([3, 4], [$next->refresh()->activity_number, $later->refresh()->activity_number]);
+    }
+
     public function test_a_club_is_signed_with_f_once(): void
     {
         $student = Student::factory()->create(['school_id' => $this->school->id]);

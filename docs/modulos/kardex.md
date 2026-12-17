@@ -50,6 +50,9 @@ Decisiones del 18-nov-2026. Primer submódulo: **Calificaciones**.
 - **Nota en la siguiente clase** (16-dic-2026; `KardexService::previousNotes`): la observación de una práctica sin calificar
   sale en la **siguiente práctica** del alumno (Agenda, Calificaciones y, al calificar, en el renglón de esa actividad) con la actividad, el motivo,
   la fecha y el teacher. Se quita al calificar esa actividad. No la ve el alumno.
+- **Se repite la actividad pendiente** (16-dic-2026; `KardexService::repeatPending`): con cualquier observación sin calificación en
+  la A2, la siguiente práctica ya reservada (A3) pasa a la A2 y las demás se recorren (la de la A4 toma la A3). Cambia su peso, se
+  equilibran los salones y al alumno le llega "Cambió la actividad de tu clase". Al calificar la A2 vuelven a avanzar.
 - **Fechas**: hoy o hasta **4 días antes** (`KardexService::DAYS_BACK`); un día anterior pedía motivo y comentario
   (`kardex_entries.late_reason_id`, `late_comment`); **deshabilitado por ahora** (1-dic-2026,
   `KardexService::ASKS_LATE_REASON = false`): se califica sin pedirlos. No se califica a futuro.

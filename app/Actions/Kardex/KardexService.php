@@ -3,17 +3,20 @@
 namespace App\Actions\Kardex;
 
 use App\Actions\Agenda\AgendaService;
+use App\Actions\Agenda\SendBookingMessage;
 use App\Enums\BookingKind;
 use App\Enums\BookingStatus;
 use App\Enums\GradeType;
 use App\Models\Activity;
 use App\Models\Booking;
+use App\Models\BookingEvent;
 use App\Models\Grade;
 use App\Models\KardexEntry;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\UngradedReason;
 use App\Models\User;
+use App\Notifications\BookingMessage;
 use App\Support\ProgressPath;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -328,7 +331,8 @@ final class KardexService
 
     /**
      * Se guarda sin calificación, solo con la observación (la primera elegida): queda en la reservación y la práctica
-     * sigue pendiente de calificar (el Kardex no avanza).
+     * sigue pendiente de calificar (el Kardex no avanza). Sus siguientes prácticas reservadas se recorren: la próxima
+     * repite la actividad pendiente.
      *
      * @param  list<int|string|null>  $observationIds
      */
@@ -341,7 +345,24 @@ final class KardexService
             throw ValidationException::withMessages(['grades' => __('kardex.validation.none')]);
         }
 
-        $booking->update(['ungraded_reason_id' => $observation->id, 'ungraded_comment' => null]);
+        $moved = DB::transaction(function () use ($booking, $observation): array {
+            $booking->update(['ungraded_reason_id' => $observation->id, 'ungraded_comment' => null]);
+
+            return $this->repeatPending($booking);
+        });
+
+        $school = School::findOrFail($booking->school_id);
+        foreach ($moved as ['booking' => $item]) {
+            $item->slot && app(AgendaService::class)->rebalance($school, $item->date, $item->slot, $actor);
+        }
+
+        // Su clase sigue a la misma hora, con otra actividad: lo ve en Mis mensajes (si ya está en ella, no hace falta).
+        foreach ($moved as ['booking' => $item, 'before' => $before, 'label' => $label]) {
+            BookingEvent::create(['school_id' => $item->school_id, 'booking_id' => $item->id, 'event' => 'activity_reordered',
+                'detail' => $label, 'user_id' => $actor->id, 'created_at' => now()]);
+            $item->status === BookingStatus::Booked
+                && app(SendBookingMessage::class)->handle($item->refresh(), BookingMessage::REORDERED, null, ['before' => $before]);
+        }
     }
 
     /**
@@ -433,6 +454,65 @@ final class KardexService
     // ── Agenda ────────────────────────────────────────────────────
 
     /**
+     * Quedó una práctica con observación y sin calificar: las siguientes reservadas empiezan en esa actividad (A2
+     * pendiente: la que tenía A3 repite la A2 y la de la A4 toma la A3). Las presentaciones ya agendadas no se repiten.
+     *
+     * @return list<array{booking: Booking, before: string, label: string}> las que cambiaron de actividad
+     */
+    private function repeatPending(Booking $booking): array
+    {
+        if ($booking->kind !== BookingKind::Session || $booking->lesson_id === null) {
+            return [];
+        }
+
+        $student = Student::withoutGlobalScope('school')->findOrFail($booking->student_id);
+        $path = new ProgressPath($student->school);
+        $last = $this->lastGradedIndex($student, $path) ?? -1;
+        $active = Booking::withoutGlobalScope('school')->where('student_id', $student->id)->active()->whereNotNull('lesson_id');
+        $indexOf = fn (Booking $item) => $path->nearestIndex($item->lesson_id, $item->activity_number, before: true);
+        $start = $active->clone()->where('kind', BookingKind::Session)->whereNotNull('ungraded_reason_id')->whereDoesntHave('kardexEntries')
+            ->get(['id', 'lesson_id', 'activity_number'])->map($indexOf)->filter(fn ($index) => $index !== null && $index > $last)->min() ?? $last + 1;
+        $presentations = $active->clone()->whereIn('kind', PresentationService::KINDS)->get(['id', 'lesson_id', 'activity_number'])->map($indexOf)->all();
+
+        $changed = [];
+        $index = $start;
+        foreach ($this->upcomingPractices($booking) as $item) {
+            while (in_array($index, $presentations, true)) {
+                $index++;
+            }
+            $step = $path->at($index++);
+            if ($step === null) {
+                break;
+            }
+            if ($item->lesson_id !== $step['lesson_id'] || $item->activity_number !== $step['activity_number']) {
+                $before = $path->at($indexOf($item) ?? -1)['label'] ?? '';
+                $item->update(['book_id' => $step['book_id'], 'lesson_id' => $step['lesson_id'], 'activity_number' => $step['activity_number']]);
+                $changed[] = ['booking' => $item, 'before' => $before, 'label' => $step['label']];
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * Prácticas reservadas del alumno después de esa, sin calificar ni observación, en orden de fecha y hora.
+     *
+     * @return EloquentCollection<int, Booking>
+     */
+    private function upcomingPractices(Booking $booking): EloquentCollection
+    {
+        $startsAt = (string) $booking->slot()->withoutGlobalScope('school')->value('starts_at');
+
+        return Booking::withoutGlobalScope('school')->where('student_id', $booking->student_id)->active()->where('kind', BookingKind::Session)
+            ->whereKeyNot($booking->id)->whereNull('ungraded_reason_id')->whereDoesntHave('kardexEntries')
+            ->where(fn ($query) => $query->whereDate('date', '>', $booking->date->toDateString())
+                ->orWhere(fn ($query) => $query->whereDate('date', $booking->date->toDateString())
+                    ->whereHas('slot', fn ($slot) => $slot->withoutGlobalScope('school')->where('starts_at', '>', $startsAt))))
+            ->with(['slot' => fn ($slot) => $slot->withoutGlobalScope('school'), 'student' => fn ($query) => $query->withoutGlobalScope('school')])->get()
+            ->sortBy(fn (Booking $item) => $item->date->toDateString().'|'.$item->slot?->starts_at)->values();
+    }
+
+    /**
      * Si el teacher calificó más prácticas de las reservadas, las siguientes reservaciones del alumno (aún sin
      * calificar) se recorren a las prácticas que siguen en el Kardex.
      *
@@ -443,18 +523,9 @@ final class KardexService
         $student = Student::withoutGlobalScope('school')->findOrFail($booking->student_id);
         $path = new ProgressPath($student->school);
         $next = ($this->lastGradedIndex($student, $path) ?? -1) + 1;
-        $startsAt = (string) $booking->slot()->withoutGlobalScope('school')->value('starts_at');
-
-        $upcoming = Booking::withoutGlobalScope('school')->where('student_id', $student->id)->active()->where('kind', BookingKind::Session)
-            ->whereKeyNot($booking->id)->whereNull('ungraded_reason_id')->whereDoesntHave('kardexEntries')
-            ->where(fn ($query) => $query->whereDate('date', '>', $booking->date->toDateString())
-                ->orWhere(fn ($query) => $query->whereDate('date', $booking->date->toDateString())
-                    ->whereHas('slot', fn ($slot) => $slot->withoutGlobalScope('school')->where('starts_at', '>', $startsAt))))
-            ->with(['slot' => fn ($slot) => $slot->withoutGlobalScope('school'), 'student' => fn ($query) => $query->withoutGlobalScope('school')])->get()
-            ->sortBy(fn (Booking $item) => $item->date->toDateString().'|'.$item->slot?->starts_at)->values();
 
         $changed = [];
-        foreach ($upcoming as $position => $item) {
+        foreach ($this->upcomingPractices($booking) as $position => $item) {
             $step = $path->at($next + $position);
             if ($step === null) {
                 break;
