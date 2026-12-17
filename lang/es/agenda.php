@@ -78,7 +78,7 @@ return [
         'body' => 'Estabas en lista de espera y se liberó un lugar: ya tienes aula.',
         'mail_subject' => 'Ya tienes lugar en tu práctica',
         'mail_greeting' => '¡Hola, :name!',
-        'mail_body' => 'Estabas en lista de espera y se liberó un lugar: ya tienes aula para tu práctica.',
+        'mail_body' => 'Estabas en lista de espera y se liberó un lugar: ya tienes aula para tu clase.',
         'mail_when' => 'Cuándo: :date, :hour.',
         'mail_where' => 'Dónde: :place',
         'mail_salutation' => 'Te esperamos. :school',
@@ -160,7 +160,7 @@ return [
     'seats' => '{1} 1 lugar|[2,*] :count lugares',
     'free_rooms' => '{1} 1 aula libre|[2,*] :count aulas libres',
     'modality' => 'Modalidad',
-    'goes_to_waitlist' => 'Lleno: entra a lista de espera (aula de espera)',
+    'goes_to_waitlist' => 'Lleno: entra a lista de espera',
 
     'date' => 'Fecha',
     'today' => 'Hoy',
@@ -182,6 +182,7 @@ return [
         'full' => 'Lleno',
         'booked' => '{1} 1 reservada|[2,*] :count reservadas',
         'waiting' => ':count en espera',
+        'club_waitlist' => 'Espera',
         'by_modality' => ':in_person presencial · :online en línea',
         'legend' => 'Leyenda',
         'legend_session' => 'Práctica presencial (libres/cupo)',
@@ -317,7 +318,7 @@ return [
 
     'messages' => [
         'booked' => 'Reservación guardada: :place.',
-        'waitlisted' => 'Aulas llenas: quedó en lista de espera.',
+        'waitlisted' => 'Sin lugar: quedó en lista de espera.',
         'cancelled' => 'Reservación cancelada.',
         'cancelled_many' => ':count reservaciones canceladas.',
         'attended' => 'Asistencia registrada.',

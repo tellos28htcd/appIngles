@@ -732,6 +732,9 @@ class AgendaDay extends Component
                 ->where('slot.id', $this->editSlotId ?? $booking->schedule_slot_id)
                 ->map(fn (array $hour) => [...$hour, 'options' => array_values(array_filter($hour['options'], fn (array $item) => $hour['slot']->id !== $booking->schedule_slot_id || ! ($item['kind'] === $booking->kind->value
                     && $item['club_session_id'] === $booking->club_session_id && ($item['kind'] === BookingKind::Club->value || $item['modality'] === $booking->modality->value))))])
+                // Con su lugar seguro no pasa a la lista de espera de un club lleno: sale deshabilitado.
+                ->map(fn (array $hour) => [...$hour, 'options' => array_map(fn (array $item) => ! $booking->is_waitlist && $item['kind'] === BookingKind::Club->value
+                    && $item['waitlist'] && ! $item['is_field_trip'] ? [...$item, 'waitlist' => false, 'blocked' => $item['blocked'] ?? __('agenda.blocked.full')] : $item, $hour['options'])])
                 ->filter(fn (array $hour) => $hour['options'] !== [])->values()->all(),
             // Field Trip: sus teachers, cada uno con los lugares libres de su grupo.
             'teachers' => $booking->club_session_id !== null && ! $booking->is_waitlist

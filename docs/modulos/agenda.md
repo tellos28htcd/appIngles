@@ -198,6 +198,14 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
 - **Cancelada:** en el listado su peso se muestra "—" y no cuenta en la carga del aula; la lista de espera muestra su peso en gris (no cuenta hasta tener aula).
 - **Horas Coordinador en la agenda:** lo programado en Horas Coordinador aparece en el calendario semanal (en la celda de su día y hora: actividad, club evaluado y teacher; la Evaluación de Club en el pastel de su club) y en el listado del día (bloque "Horas Coordinador"). Solo lo ven Administrador de escuela, Recepción, Teacher y Coordinador académico (`BookingPolicy::viewCoordination`); el alumno no lo ve (Mi agenda no lo muestra).
 
+## Lista de espera en clubs (16-dic-2026)
+- Todo club lleno, **presencial o en línea**, admite lista de espera de **ese club** (Recepción y alumno); antes solo el Field Trip.
+  No depende de "Agendar en lista de espera" (solo prácticas). Se respetan nivel, lección mínima y máximo de clubs por día.
+- Al liberarse un lugar o subir el cupo se le ofrece al primero, con los minutos de Mi Instituto para aceptar, como en prácticas.
+- La presentación en club no tiene lista de espera: necesita lugar en el club.
+- En "Cambiar reservación", quien ya tiene su lugar no pasa a un club lleno (perdería su clase): sale deshabilitado.
+- Si se elimina el club, el alumno en espera no pasa a una práctica.
+
 ## ¿Vienes a tu clase? (16-dic-2026)
 - `agenda:attendance-confirmations` (cada minuto) pregunta al alumno los minutos de Mi Instituto antes de su clase
   (`confirmation_minutes`, 60; vacío: no se pregunta). Llega a Mis mensajes con botones, en ventana y al celular; sin correo.

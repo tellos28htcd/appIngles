@@ -94,13 +94,13 @@
                                         </span>
                                     @endif
                                     @foreach ($cell['clubs'] as $club)
-                                        <span @class(['flex items-center justify-between gap-1 rounded px-2 py-1 text-[15px] font-bold leading-tight', \App\Support\RoomColors::for($club['color']), 'opacity-40' => $studentView && $club['free'] === 0])
+                                        <span @class(['flex items-center justify-between gap-1 rounded px-2 py-1 text-[15px] font-bold leading-tight', \App\Support\RoomColors::for($club['color'])])
                                               title="{{ $club['name'] }} · {{ $club['modality']->label() }}">
                                             <span>{{ $club['code'] }}@if ($club['modality'] === \App\Enums\ClubModality::Online) · {{ __('agenda.grid.online_short') }}@endif</span>
                                             @if (! $studentView)
-                                                <span class="tabular-nums">{{ $club['free'] > 0 ? $club['free'].'/'.$club['capacity'] : __('agenda.grid.full') }}</span>
+                                                <span class="tabular-nums">{{ $club['free'] > 0 ? $club['free'].'/'.$club['capacity'] : __('agenda.grid.club_waitlist') }}</span>
                                             @elseif ($club['free'] === 0)
-                                                <span class="text-[13px]">{{ __('agenda.grid.full') }}</span>
+                                                <span class="text-[13px]">{{ __('agenda.grid.club_waitlist') }}</span>
                                             @endif
                                         </span>
                                     @endforeach

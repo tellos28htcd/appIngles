@@ -3,6 +3,7 @@
 namespace Tests\Feature\Agenda;
 
 use App\Actions\Agenda\AgendaService;
+use App\Actions\Agenda\WaitlistOffers;
 use App\Actions\Clubs\ScheduleClub;
 use App\Actions\Kardex\KardexService;
 use App\Actions\Kardex\PresentationService;
@@ -369,7 +370,8 @@ class AgendaTest extends TestCase
             ->assertDontSee(__('agenda.option_club_presentation', ['code' => 'C12']));
         $this->receptionBooks($luis, 10, 'club_presentation', 'in_person', $session->id)->assertDispatched('toast', type: 'success');
         $this->assertSame(__('agenda.option_club_presentation', ['code' => 'C12']).' · L1-L1-A7', Booking::with(['clubSession', 'book', 'lesson'])->where('student_id', $luis->id)->sole()->activityLabel());
-        $this->receptionBooks($this->student(), 10, 'club', 'in_person', $session->id)->assertDispatched('toast', type: 'error', message: __('agenda.validation.full'));
+        // La presentación ocupó el único lugar: el siguiente entra a la lista de espera del club.
+        $this->receptionBooks($this->student(), 10, 'club', 'in_person', $session->id)->assertDispatched('toast', type: 'warning');
     }
 
     public function test_only_reception_and_the_admin_switch_a_booking_between_in_person_and_online(): void
@@ -1139,9 +1141,60 @@ class AgendaTest extends TestCase
         $page->assertSee('Es para niveles 3, 4');
 
         $this->receptionBooks($ana, 10, 'club', 'in_person', $level1->id)->assertDispatched('toast', type: 'success');
-        $this->receptionBooks($luis, 10, 'club', 'in_person', $level1->id)->assertDispatched('toast', type: 'error', message: __('agenda.validation.full'));
         $this->receptionBooks($luis, 10, 'club', 'in_person', $level3->id)->assertDispatched('toast', type: 'error', message: __('agenda.validation.club_not_allowed'));
         $this->assertSame('C12', Booking::with('clubSession')->sole()->activityLabel());
+        // Lleno: entra a la lista de espera del club.
+        $this->receptionBooks($luis, 10, 'club', 'in_person', $level1->id)->assertDispatched('toast', type: 'warning');
+        $this->assertTrue(Booking::where('student_id', $luis->id)->sole()->is_waitlist);
+    }
+
+    public function test_full_in_person_and_online_clubs_have_their_own_waitlist(): void
+    {
+        $this->school->update(['books_without_classroom' => false, 'online_club_capacity' => 1]);
+        $this->rooms[0]->update(['capacity' => 1]);
+        $virtual = Classroom::create(['school_id' => $this->school->id, 'name' => '8', 'capacity' => 5, 'is_virtual' => true, 'is_active' => true]);
+        $club = Club::create(['school_id' => $this->school->id, 'name' => 'Conversation Club', 'sort_order' => 10, 'is_active' => true,
+            'codes' => [['code' => 'C12', 'levels' => [1, 2], 'color' => 1, 'is_active' => true]]]);
+        $session = fn (string $teacher, Classroom $room, string $modality): ClubSession => ClubSession::create(['school_id' => $this->school->id, 'club_id' => $club->id, 'code' => 'C12',
+            'teacher_id' => Teacher::where('short_name', $teacher)->value('id'), 'classroom_id' => $room->id, 'date' => self::MONDAY, 'schedule_slot_id' => $this->slots[10]->id, 'modality' => $modality]);
+        $clubs = ['in_person' => $session('MELISSA', $this->rooms[0], 'in_person'), 'online' => $session('DULCE', $virtual, 'online')];
+        $service = app(AgendaService::class);
+        $booked = [];
+
+        foreach ($clubs as $modality => $item) {
+            $this->actingAs($this->user(Role::RECEPTION));
+            $this->receptionBooks($first = $this->student(), 10, 'club', $modality, $item->id)->assertDispatched('toast', type: 'success');
+            $this->receptionBooks($second = $this->student(), 10, 'club', $modality, $item->id)->assertDispatched('toast', type: 'warning');
+
+            // El alumno también puede, desde Mi agenda.
+            $user = $this->user(Role::STUDENT);
+            $third = $this->student($user);
+            $this->actingAs($user);
+            Livewire::test(MyAgenda::class)->call('shiftWeek', 1)->call('openSlot', self::MONDAY, $this->slots[10]->id)
+                ->set('choices', [$this->slots[10]->id."|club|$modality|{$item->id}"])->call('book')->assertDispatched('toast', type: 'warning');
+            $booked[$modality] = array_map(fn (Student $student) => Booking::where('student_id', $student->id)->sole(), [$first, $second, $third]);
+            $this->assertSame([false, true, true], array_map(fn (Booking $booking) => $booking->is_waitlist, $booked[$modality]));
+        }
+
+        // Se cancela el presencial: se ofrece al primero de ese club; el del club en línea sigue esperando.
+        [$first, $second, $third] = $booked['in_person'];
+        $service->cancel($first, $this->reasons['notice'], null);
+        $this->assertTrue($second->refresh()->hasPendingOffer());
+        $this->assertSame([$clubs['in_person']->teacher_id, $this->rooms[0]->id], [$second->teacher_id, $second->classroom_id]);
+        $this->assertSame([true, true], [$third->refresh()->is_waitlist, $booked['online'][1]->refresh()->is_waitlist]);
+        // Lo rechaza: pasa al siguiente.
+        app(WaitlistOffers::class)->decline($second, null);
+        $this->assertTrue($third->refresh()->hasPendingOffer());
+
+        // Sube el cupo en línea: la revisión de cada minuto se lo ofrece al primero.
+        $this->school->update(['online_club_capacity' => 2]);
+        $this->artisan('agenda:rebalance')->assertSuccessful();
+        $this->assertSame([true, true], [$booked['online'][1]->refresh()->hasPendingOffer(), $booked['online'][2]->refresh()->is_waitlist]);
+
+        // Se elimina el club: el que esperaba no pasa a una práctica.
+        $clubs['online']->delete();
+        $this->artisan('agenda:rebalance')->assertSuccessful();
+        $this->assertTrue($booked['online'][2]->refresh()->is_waitlist);
     }
 
     public function test_online_practice_goes_to_hybrid_or_virtual_rooms_by_load(): void
@@ -1674,9 +1727,10 @@ class AgendaTest extends TestCase
         $this->assertSame('activity_changed', $booking->events()->pluck('event')->last());
         $this->receptionBooks($luis, 10, 'club', 'in_person', $session->id)->assertDispatched('toast', type: 'success');
 
-        // De regreso al club: ya está lleno (Luis), así que no cambia.
-        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $booking->id)
-            ->set('editActivity', $this->slots[10]->id.'|club|in_person|'.$session->id)->call('saveChange')
+        // De regreso al club: ya está lleno (Luis), así que no cambia (no pierde su práctica por la lista de espera).
+        $page = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $booking->id);
+        $this->assertSame(__('agenda.blocked.full'), collect($page->viewData('edit')['activities'][0]['options'])->firstWhere('kind', 'club')['blocked']);
+        $page->set('editActivity', $this->slots[10]->id.'|club|in_person|'.$session->id)->call('saveChange')
             ->assertDispatched('toast', type: 'error', message: __('agenda.validation.full'));
         $this->assertSame(BookingKind::Session, $booking->refresh()->kind);
     }
