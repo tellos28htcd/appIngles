@@ -213,7 +213,7 @@
                                             @else
                                                 <span class="font-bold">{{ $booking->student?->fullName() }}</span>
                                             @endif
-                                            <span class="text-sm text-ink-700 tabular-nums">· {{ $booking->student?->enrollment_number }}@if ($booking->booked_by_reception) · {{ __('agenda.by_reception') }}@endif</span>
+                                            <span class="text-sm text-ink-700 tabular-nums">· {{ $booking->student?->enrollment_number }} · {{ __($booking->booked_by_reception ? 'agenda.by_reception' : 'agenda.by_student') }}</span>
                                             @include('livewire.kardex.partials.pending-presentation', ['student' => $booking->student])
                                             @include('livewire.kardex.partials.previous-note', ['note' => $previousNotes[$booking->id] ?? null])
                                         </td>

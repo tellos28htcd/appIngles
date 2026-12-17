@@ -196,6 +196,7 @@ return [
     'activity' => 'Actividad',
     'status' => 'Estado',
     'by_reception' => 'Agendó recepción',
+    'by_student' => 'Reservó alumno',
     'history' => 'Historial',
     'filters' => [
         'hour' => 'Hora',

@@ -1048,6 +1048,9 @@ class AgendaTest extends TestCase
             ->assertDispatched('toast', type: 'success');
         $mine = Booking::with('classroom')->sole();
         $this->assertFalse($mine->booked_by_reception);
+        Livewire::actingAs($this->user(Role::RECEPTION))->test(AgendaDay::class)->set('date', self::MONDAY)
+            ->assertSee(__('agenda.by_student'))->assertDontSee(__('agenda.by_reception'));
+        $this->actingAs($user);
 
         // No cancela la de otro alumno; la suya sí, con un motivo de su menú (no uno del personal).
         $illness = CancellationReason::create(['school_id' => $this->school->id, 'name' => 'Por enfermedad', 'attendance' => AttendanceEffect::None,
