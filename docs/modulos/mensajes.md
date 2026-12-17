@@ -1,6 +1,6 @@
 # Mis mensajes (alumno) — 16-dic-2026
 
-Bandeja de solo lectura con todos los avisos que recibe el alumno. Ruta `/mis-mensajes` (`messages.index`), solo rol Alumno.
+Bandeja con todos los avisos que recibe el alumno. Ruta `/mis-mensajes` (`messages.index`), solo rol Alumno.
 
 - **Acceso:** en su perfil, "Mensajes" con el número de no leídos (barra lateral en computadora; menú del icono de perfil en
   celular, con globo sobre el icono). Se actualiza cada minuto (`MessagesLink`).
@@ -13,6 +13,7 @@ Bandeja de solo lectura con todos los avisos que recibe el alumno. Ruta `/mis-me
 |---|---|---|
 | Se liberó un lugar para ti | `WaitlistOffered` | Sí (y push) |
 | Cambiamos tu aula | `BookingMoved` | Ventana |
+| ¿Vienes a tu clase? (con botones) | `AttendanceConfirmation` | Ventana y push, sin correo |
 | Cumpleaños | `StudentBirthday` | Ventana (correo según configuración) |
 | Se canceló tu clase (con motivo) | `BookingMessage` `cancelled`, si la cancela el personal | Solo bandeja |
 | Cambió tu clase (cómo estaba y cómo quedó) | `BookingMessage` `changed`: hora, aula, modalidad, actividad o reposición | Solo bandeja |

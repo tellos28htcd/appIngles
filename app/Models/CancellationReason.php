@@ -6,6 +6,7 @@ use App\Enums\AttendanceEffect;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToSchool;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -17,6 +18,12 @@ use Illuminate\Database\Eloquent\Model;
 class CancellationReason extends Model
 {
     use Auditable, BelongsToSchool;
+
+    /** Los que puede elegir el alumno, en el orden del catálogo. @param Builder<static> $query */
+    public function scopeForStudents(Builder $query): void
+    {
+        $query->where('is_active', true)->where('for_students', true)->orderBy('sort_order')->orderBy('name');
+    }
 
     protected function casts(): array
     {

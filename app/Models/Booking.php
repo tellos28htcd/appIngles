@@ -20,13 +20,23 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'school_id', 'student_id', 'date', 'schedule_slot_id', 'kind', 'modality', 'teacher_availability_id', 'club_session_id',
-    'teacher_id', 'classroom_id', 'virtual_room', 'is_waitlist', 'offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token', 'keeps_teacher', 'status', 'cancellation_reason_id', 'cancelled_at', 'ungraded_reason_id', 'ungraded_comment',
+    'teacher_id', 'classroom_id', 'virtual_room', 'is_waitlist', 'offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token', 'confirmation_requested_at', 'confirmed_at', 'keeps_teacher', 'status', 'cancellation_reason_id', 'cancelled_at', 'ungraded_reason_id', 'ungraded_comment',
     'book_id', 'lesson_id', 'activity_number', 'booked_by_reception', 'user_id',
 ])]
 #[Hidden(['offer_token'])]
 class Booking extends Model
 {
     use Auditable, BelongsToSchool;
+
+    protected static function booted(): void
+    {
+        // Otra hora u otro alumno: la respuesta de "¿vienes a tu clase?" ya no vale.
+        static::updating(function (Booking $booking): void {
+            if ($booking->isDirty(['date', 'schedule_slot_id', 'student_id'])) {
+                $booking->forceFill(['confirmation_requested_at' => null, 'confirmed_at' => null]);
+            }
+        });
+    }
 
     protected function casts(): array
     {
@@ -35,6 +45,8 @@ class Booking extends Model
             'offer_opens_at' => 'datetime',
             'offer_expires_at' => 'datetime',
             'offer_notified_at' => 'datetime',
+            'confirmation_requested_at' => 'datetime',
+            'confirmed_at' => 'datetime',
             'kind' => BookingKind::class,
             'modality' => ClubModality::class,
             'status' => BookingStatus::class,
@@ -177,12 +189,24 @@ class Booking extends Model
     /** @return list<string> */
     protected function auditExcept(): array
     {
-        return ['offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token'];
+        return ['offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token', 'confirmation_requested_at', 'confirmed_at'];
     }
 
     public function canBeChanged(): bool
     {
         return $this->status === BookingStatus::Booked;
+    }
+
+    /** Se le preguntó si viene y no ha contestado (sin contestar, la reservación sigue vigente). */
+    public function awaitsConfirmation(): bool
+    {
+        return $this->status === BookingStatus::Booked && $this->confirmation_requested_at !== null && $this->confirmed_at === null;
+    }
+
+    /** Estatus para mostrar: "Confirmada" si el alumno dijo que viene. */
+    public function statusLabel(): string
+    {
+        return $this->status === BookingStatus::Booked && $this->confirmed_at !== null ? __('agenda.confirm.badge') : $this->status->label();
     }
 
     /** Lugar asignado: aula, aula virtual o lista de espera. */

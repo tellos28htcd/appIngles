@@ -198,6 +198,16 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
 - **Cancelada:** en el listado su peso se muestra "—" y no cuenta en la carga del aula; la lista de espera muestra su peso en gris (no cuenta hasta tener aula).
 - **Horas Coordinador en la agenda:** lo programado en Horas Coordinador aparece en el calendario semanal (en la celda de su día y hora: actividad, club evaluado y teacher; la Evaluación de Club en el pastel de su club) y en el listado del día (bloque "Horas Coordinador"). Solo lo ven Administrador de escuela, Recepción, Teacher y Coordinador académico (`BookingPolicy::viewCoordination`); el alumno no lo ve (Mi agenda no lo muestra).
 
+## ¿Vienes a tu clase? (16-dic-2026)
+- `agenda:attendance-confirmations` (cada minuto) pregunta al alumno los minutos de Mi Instituto antes de su clase
+  (`confirmation_minutes`, 60; vacío: no se pregunta). Llega a Mis mensajes con botones, en ventana y al celular; sin correo.
+- **Sí:** queda "Confirmada" en la Agenda (sigue siendo Reservada). **No puedo ir:** pide un motivo de los del alumno y cancela
+  como en Mi agenda (lista de espera, equilibrio de aulas y orden de sus actividades). **Sin respuesta:** viene; no cambia nada.
+- Todos los tipos de clase, menos en lista de espera o con un lugar ofrecido. Contesta hasta que empieza la clase.
+- Clases seguidas (o con un hueco menor al tiempo de aviso): se preguntan juntas antes de la primera; contesta cada una.
+- No se pregunta lo que se reservó, cambió o aceptó con menos anticipación que el aviso, ni a alumnos sin usuario.
+- Si la clase pasa a otra hora o a otro alumno, la respuesta se borra. Código: `App\Actions\Agenda\AttendanceConfirmations`.
+
 ## Field Trip (5-dic-2026)
 - Cupo = máximo de alumnos del Field Trip programado, repartido entre sus teachers (ver docs/modulos/clubs-programacion.md).
 - Al reservar, el alumno va al primer grupo con lugar (principal y luego los otros, en su orden), con el aula de ese teacher.

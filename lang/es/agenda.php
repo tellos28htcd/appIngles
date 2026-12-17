@@ -47,7 +47,23 @@ return [
         'accepted' => 'Aceptó el lugar ofrecido',
         'offer_declined' => 'Rechazó el lugar ofrecido',
         'offer_expired' => 'No contestó a tiempo el lugar ofrecido',
+        'confirmed' => 'Confirmó que viene',
         'activity_reordered' => 'Se acomodó su actividad en el orden de su avance',
+    ],
+
+    'confirm' => [
+        'title' => '¿Vienes a tu clase?',
+        'body' => 'Avísanos si asistirás. Si no contestas, tu reservación sigue vigente y te esperamos.',
+        'push_body' => ':date, :hour. Toca para contestar; si no contestas, te esperamos.',
+        'yes' => 'Sí, voy a asistir',
+        'no' => 'No puedo ir',
+        'later' => 'Contestar después',
+        'reason_title' => 'No puedo ir a mi clase',
+        'reason_body' => 'Tu reservación se cancelará y el lugar quedará libre para otro alumno.',
+        'confirmed' => 'Gracias por confirmar. Te esperamos en tu clase.',
+        'declined' => 'Gracias por avisar. Tu reservación se canceló.',
+        'closed' => 'Esta clase ya no se puede contestar: ya empezó o cambió.',
+        'badge' => 'Confirmada',
     ],
 
     'moved' => [

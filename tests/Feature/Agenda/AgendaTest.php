@@ -18,10 +18,12 @@ use App\Enums\TeacherIncidentType;
 use App\Livewire\Agenda\AgendaDay;
 use App\Livewire\Agenda\MyAgenda;
 use App\Livewire\Agenda\WaitlistOfferPage;
+use App\Livewire\AttendanceConfirmationNotices;
 use App\Livewire\BookingNotices;
 use App\Livewire\Catalogs\PracticesTab;
 use App\Livewire\Catalogs\WeightsTab;
 use App\Livewire\Kardex\GradesDay;
+use App\Livewire\Messages\MyMessages;
 use App\Livewire\PushSubscriptions;
 use App\Livewire\Settings\ClassroomIndex;
 use App\Livewire\Students\StudentShow;
@@ -54,6 +56,7 @@ use App\Models\TeacherAvailability;
 use App\Models\TeacherIncident;
 use App\Models\TeacherScheduleBlock;
 use App\Models\User;
+use App\Notifications\AttendanceConfirmation;
 use App\Notifications\BookingMessage;
 use App\Notifications\BookingMoved;
 use App\Notifications\WaitlistOffered;
@@ -810,6 +813,127 @@ class AgendaTest extends TestCase
             $this->receptionBooks($this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'success');
             $this->assertSame($expected, $rooms());
         }
+    }
+
+    private function askAt(string $time): void
+    {
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' '.$time, 'America/Mexico_City'));
+        $this->artisan('agenda:attendance-confirmations')->assertSuccessful();
+    }
+
+    /** @return list<int> clases por las que se le preguntó al alumno */
+    private function askedFor(User $user): array
+    {
+        return $user->notifications()->where('type', AttendanceConfirmation::class)->get()->map(fn ($notice) => $notice->data['booking_id'])->sort()->values()->all();
+    }
+
+    public function test_the_student_is_asked_an_hour_before_about_the_hours_in_a_row_and_silence_keeps_the_booking(): void
+    {
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $user = $this->user(Role::STUDENT);
+        $ana = $this->student($user);
+        [$nine, $ten] = [$this->seat($ana, $melissa, 1), $this->seat($ana, $melissa, 2, 10)];
+        $withoutUser = $this->seat($this->student(), $melissa, 1);
+
+        $this->askAt('07:59');
+        $this->assertSame([], $this->askedFor($user));
+
+        // Una hora antes de la primera pregunta por las dos, una sola vez.
+        $this->askAt('08:00');
+        $this->askAt('08:01');
+        $this->assertSame([$nine->id, $ten->id], $this->askedFor($user));
+        $this->assertNull($withoutUser->refresh()->confirmation_requested_at);
+
+        $this->actingAs($user);
+        Livewire::test(AttendanceConfirmationNotices::class)->assertSee(__('agenda.confirm.title'))
+            ->call('confirm', $nine->id)->assertDispatched('toast', type: 'success', message: __('agenda.confirm.confirmed'))
+            ->assertSee(__('agenda.confirm.title'))
+            ->call('later')->assertDontSee(__('agenda.confirm.title'));
+        $this->assertSame([BookingStatus::Booked, __('agenda.confirm.badge')], [$nine->refresh()->status, $nine->statusLabel()]);
+        // La que dejó para después sigue con sus botones en Mis mensajes.
+        Livewire::test(MyMessages::class)->assertSee(__('messages.answers.confirmed'))->assertSee(__('agenda.confirm.yes'));
+
+        // No contestó y la clase empezó: sigue vigente y ya no se contesta.
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 10:01', 'America/Mexico_City'));
+        $this->artisan('agenda:attendance-confirmations')->assertSuccessful();
+        $this->assertSame(BookingStatus::Booked, $ten->refresh()->status);
+        Livewire::test(MyMessages::class)->assertSee(__('messages.answers.unanswered'))->assertDontSee(__('agenda.confirm.yes'));
+        Livewire::test(AttendanceConfirmationNotices::class)->call('confirm', $ten->id)->assertDispatched('toast', type: 'warning');
+        $this->assertNull($ten->refresh()->confirmed_at);
+
+        // Recepción ve "Confirmada".
+        $this->actingAs($this->user(Role::RECEPTION));
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertSee(__('agenda.confirm.badge'));
+    }
+
+    public function test_the_student_who_cannot_come_gives_a_reason_and_the_agenda_is_rearranged(): void
+    {
+        $this->school->update(['session_capacity' => 1, 'books_without_classroom' => true]);
+        $this->reasons['notice']->update(['for_students' => true]);
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $user = $this->user(Role::STUDENT);
+        $ana = $this->student($user);
+        [$nine, $ten] = [$this->seat($ana, $melissa, 2), $this->seat($ana, $melissa, 3, 10)];
+        $this->seat($this->student(), Teacher::where('short_name', 'DULCE')->sole(), 1);
+        $this->actingAs($this->user(Role::RECEPTION));
+        $luis = $this->student();
+        $this->receptionBooks($luis, 9);
+        $waiting = Booking::where('student_id', $luis->id)->sole();
+        $this->assertTrue($waiting->is_waitlist);
+        $this->askAt('08:00');
+
+        $this->actingAs($user);
+        Livewire::test(AttendanceConfirmationNotices::class)->call('askReason', $nine->id)->assertSet('decliningId', $nine->id)
+            ->call('decline')->assertHasErrors('reasonId')
+            // Solo los motivos del alumno.
+            ->set('reasonId', $this->reasons['no_show']->id)->call('decline')->assertHasErrors('reasonId')
+            ->set('reasonId', $this->reasons['notice']->id)->call('decline')->assertHasNoErrors()
+            ->assertDispatched('toast', type: 'success', message: __('agenda.confirm.declined'));
+
+        $this->assertSame([BookingStatus::Cancelled, $this->reasons['notice']->id], [$nine->refresh()->status, $nine->cancellation_reason_id]);
+        $this->assertTrue($waiting->refresh()->hasPendingOffer());
+        $this->assertSame([10 => 2], $this->activitiesByHour($ana));
+        Livewire::test(MyMessages::class)->assertSee(__('messages.answers.cancelled'));
+    }
+
+    public function test_the_student_is_not_asked_for_late_or_waitlisted_bookings_nor_with_the_field_empty(): void
+    {
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        [$late, $waiting, $moved] = [$this->user(Role::STUDENT), $this->user(Role::STUDENT), $this->user(Role::STUDENT)];
+        $this->seat($this->student($waiting), $melissa, 1)->update(['is_waitlist' => true]);
+        $booking = $this->seat($this->student($moved), $melissa, 1);
+
+        $this->school->update(['confirmation_minutes' => null]);
+        $this->askAt('08:00');
+        $this->assertSame([], $this->askedFor($moved));
+
+        $this->school->update(['confirmation_minutes' => 60]);
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 08:20', 'America/Mexico_City'));
+        $this->seat($this->student($late), $melissa, 1);
+        $this->askAt('08:21');
+        $this->assertSame([[], [], [$booking->id]], [$this->askedFor($late), $this->askedFor($waiting), $this->askedFor($moved)]);
+
+        // Pasa a otra hora: la respuesta de la hora anterior ya no vale.
+        $booking->refresh()->update(['confirmed_at' => now()]);
+        app(AgendaService::class)->changeSlot($booking, $this->slots[10], $this->user(Role::RECEPTION));
+        $this->assertSame([null, null], [$booking->refresh()->confirmation_requested_at, $booking->confirmed_at]);
+    }
+
+    public function test_nobody_answers_for_another_student_or_school(): void
+    {
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        $booking = $this->seat($this->student($this->user(Role::STUDENT)), $melissa, 1);
+        $this->askAt('08:00');
+        $other = $this->user(Role::STUDENT);
+        $this->student($other);
+
+        foreach ([$other, $this->user(Role::STUDENT, School::factory()->create()), $this->user(Role::RECEPTION)] as $stranger) {
+            $this->actingAs($stranger);
+            Livewire::test(AttendanceConfirmationNotices::class)->assertDontSee(__('agenda.confirm.title'))
+                ->call('confirm', $booking->id)->call('askReason', $booking->id)->assertSet('decliningId', null)
+                ->set('decliningId', $booking->id)->call('decline');
+        }
+        $this->assertSame([BookingStatus::Booked, null], [$booking->refresh()->status, $booking->confirmed_at]);
     }
 
     public function test_the_example_at_eight_works_without_raising_the_hybrid_limits(): void

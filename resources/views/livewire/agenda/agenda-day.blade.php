@@ -239,11 +239,11 @@
                                                 {{-- Clic en "Reservada": el alumno asistió. --}}
                                                 <button type="button" wire:click="markAttended({{ $booking->id }})" title="{{ __('agenda.actions.mark_attended') }}"
                                                         aria-label="{{ __('agenda.actions.mark_attended') }}" class="cursor-pointer rounded-full select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
-                                                    <x-ui.badge variant="info">{{ $booking->status->label() }}</x-ui.badge>
+                                                    <x-ui.badge variant="info">{{ $booking->statusLabel() }}</x-ui.badge>
                                                 </button>
                                             @else
                                                 <x-ui.badge :variant="match ($booking->status) { \App\Enums\BookingStatus::Attended => 'success', \App\Enums\BookingStatus::Cancelled => 'neutral', default => $booking->is_waitlist ? 'warning' : 'info' }">
-                                                    {{ $booking->status->label() }}
+                                                    {{ $booking->statusLabel() }}
                                                 </x-ui.badge>
                                             @endif
                                             @if ($booking->cancellationReason)

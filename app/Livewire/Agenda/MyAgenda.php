@@ -178,7 +178,7 @@ class MyAgenda extends Component
     /** Motivos de cancelación del alumno (activos y marcados "Lo puede elegir el alumno"). @return EloquentCollection<int, CancellationReason> */
     private function studentReasons(): EloquentCollection
     {
-        return CancellationReason::query()->where('is_active', true)->where('for_students', true)->orderBy('sort_order')->orderBy('name')->get();
+        return CancellationReason::query()->forStudents()->get();
     }
 
     protected function bookingStudent(): ?Student

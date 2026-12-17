@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Notifications\AttendanceConfirmation;
 use App\Notifications\BookingMessage;
 use App\Notifications\BookingMoved;
 use App\Notifications\StudentBirthday;
@@ -19,7 +20,7 @@ use Illuminate\Notifications\DatabaseNotification;
  */
 final class StudentInbox
 {
-    public const TYPES = [WaitlistOffered::class, WaitlistPromoted::class, BookingMoved::class, BookingMessage::class, StudentBirthday::class];
+    public const TYPES = [WaitlistOffered::class, WaitlistPromoted::class, BookingMoved::class, BookingMessage::class, StudentBirthday::class, AttendanceConfirmation::class];
 
     /** Los más viejos se ocultan (no se borran). */
     public const MONTHS = 6;
@@ -53,6 +54,7 @@ final class StudentInbox
             WaitlistOffered::class => 'offered',
             WaitlistPromoted::class => 'promoted',
             BookingMoved::class => 'moved',
+            AttendanceConfirmation::class => 'confirm',
             StudentBirthday::class => 'birthday',
             default => in_array($data['kind'] ?? null, [BookingMessage::CANCELLED, BookingMessage::CHANGED, BookingMessage::OFFER_EXPIRED, BookingMessage::REORDERED], true)
                 ? $data['kind'] : BookingMessage::CHANGED,
@@ -71,7 +73,7 @@ final class StudentInbox
         return [
             'title' => __("messages.kinds.$kind.title"),
             'icon' => match ($kind) {
-                'offered', 'promoted' => 'bell',
+                'offered', 'promoted', 'confirm' => 'bell',
                 BookingMessage::CANCELLED, BookingMessage::OFFER_EXPIRED => 'alert',
                 default => 'calendar',
             },

@@ -14,7 +14,15 @@ return [
     'reason' => 'Motivo: :reason',
     'until' => 'Se pidió contestar antes de las :until',
 
+    'answers' => [
+        'confirmed' => 'Confirmaste que sí vienes.',
+        'cancelled' => 'Esta clase se canceló.',
+        'changed' => 'Esta clase cambió: revísala en Mi agenda.',
+        'unanswered' => 'Sin respuesta: tu reservación siguió vigente.',
+    ],
+
     'kinds' => [
+        'confirm' => ['title' => '¿Vienes a tu clase?', 'body' => 'Avísanos si asistirás. Si no contestas, tu reservación sigue vigente y te esperamos.'],
         'offered' => ['title' => 'Se liberó un lugar para ti', 'body' => 'Estabas en lista de espera y te apartamos un lugar. Contesta en Mi agenda antes de que venza.'],
         'promoted' => ['title' => 'Ya tienes lugar', 'body' => 'Estabas en lista de espera y se liberó un lugar: ya tienes aula.'],
         'moved' => ['title' => 'Cambiamos tu aula', 'body' => 'Tu clase sigue a la misma fecha y hora, pero en otra aula.'],

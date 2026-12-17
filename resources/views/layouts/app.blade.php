@@ -91,6 +91,7 @@
         <livewire:birthday-greeting />
         <livewire:booking-notices />
         <livewire:waitlist-offer-notices />
+        <livewire:attendance-confirmation-notices />
     @endauth
 
     <x-ui.toasts />

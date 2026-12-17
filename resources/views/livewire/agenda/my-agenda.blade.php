@@ -100,7 +100,7 @@
                                         </td>
                                         <td class="whitespace-nowrap px-4 py-1.5">
                                             <x-ui.badge :variant="match ($booking->status) { \App\Enums\BookingStatus::Attended => 'success', \App\Enums\BookingStatus::Cancelled => 'neutral', default => $booking->is_waitlist ? 'warning' : 'info' }">
-                                                {{ $booking->status->label() }}
+                                                {{ $booking->statusLabel() }}
                                             </x-ui.badge>
                                         </td>
                                         <td class="whitespace-nowrap px-4 py-1.5 text-right">

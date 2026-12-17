@@ -113,6 +113,8 @@ return [
         'hybrid_max_online_hint' => 'De ese total, cuántos pueden ir en línea.',
         'rebalance_cutoff_minutes' => 'Minutos antes de la práctica para dejar de mover alumnos',
         'rebalance_cutoff_minutes_hint' => 'Hasta ese momento el sistema mueve alumnos y equilibra los pesos.',
+        'confirmation_minutes' => 'Minutos antes de la clase para preguntar al alumno si viene',
+        'confirmation_minutes_hint' => 'Si no contesta, su reservación sigue vigente. Vacío: no se pregunta.',
         'online_presentation_capacity' => 'Alumnos por aula en presentación 1 a 1 en línea',
         'online_presentation_capacity_hint' => 'El aula queda solo para presentaciones. La presencial es siempre de 1 alumno.',
         'club_presentation_capacity' => 'Presentaciones por club presencial',

@@ -185,7 +185,7 @@
             <div class="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
                 @foreach (\App\Models\School::AGENDA_RULES as $field => [$min, $max])
                     <x-ui.input name="form.{{ $field }}" type="number" :label="__('schools.fields.'.$field)" :hint="__('schools.fields.'.$field.'_hint')"
-                                wire:model="form.{{ $field }}" min="{{ $min }}" max="{{ $max }}" inputmode="numeric" class="tabular-nums" :required="$field !== 'online_capacity'" />
+                                wire:model="form.{{ $field }}" min="{{ $min }}" max="{{ $max }}" inputmode="numeric" class="tabular-nums" :required="! in_array($field, \App\Models\School::OPTIONAL_AGENDA_RULES, true)" />
                 @endforeach
             </div>
         </x-ui.card>

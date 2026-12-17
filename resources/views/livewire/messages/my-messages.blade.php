@@ -30,6 +30,14 @@
                             @foreach ($content['lines'] as $line)
                                 <p class="text-sm font-semibold first-letter:uppercase">{{ $line }}</p>
                             @endforeach
+                            @if (($answer = $this->answers[$message->id] ?? null) === 'pending')
+                                <div class="mt-2 flex flex-col gap-2 sm:flex-row">
+                                    <x-ui.button variant="success" x-on:click="$dispatch('attendance-confirm', { bookingId: {{ (int) $message->data['booking_id'] }} })">{{ __('agenda.confirm.yes') }}</x-ui.button>
+                                    <x-ui.button variant="outline" x-on:click="$dispatch('attendance-decline', { bookingId: {{ (int) $message->data['booking_id'] }} })">{{ __('agenda.confirm.no') }}</x-ui.button>
+                                </div>
+                            @elseif ($answer !== null)
+                                <p @class(['text-sm font-bold', 'text-success-700' => $answer === 'confirmed', 'text-ink-500' => $answer !== 'confirmed'])>{{ __('messages.answers.'.$answer) }}</p>
+                            @endif
                             <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
                                 <time datetime="{{ $message->created_at->toIso8601String() }}" class="text-xs text-ink-500">{{ $message->created_at->setTimezone($timezone)->translatedFormat('j M Y, H:i') }}</time>
                                 @if ($isNew)

@@ -112,6 +112,9 @@ class SchoolForm extends Form
     /** Minutos antes de la clase en que se deja de mover alumnos para equilibrar. */
     public ?int $rebalance_cutoff_minutes = 3;
 
+    /** Minutos antes de la clase en que se le pregunta al alumno si viene (vacío = no se pregunta). */
+    public ?int $confirmation_minutes = 60;
+
     /** Presentaciones por aula (1 a 1 en línea) y por club (presencial y en línea). */
     public ?int $online_presentation_capacity = 1;
 
@@ -199,7 +202,7 @@ class SchoolForm extends Form
             'max_sessions' => ['nullable', 'integer', 'min:1', 'max:99'],
             'max_clubs' => ['nullable', 'integer', 'min:1', 'max:99'],
             ...collect(School::AGENDA_RULES)->map(fn (array $range, string $field) => [
-                $field === 'online_capacity' ? 'nullable' : 'required', 'integer', "min:{$range[0]}", "max:{$range[1]}",
+                in_array($field, School::OPTIONAL_AGENDA_RULES, true) ? 'nullable' : 'required', 'integer', "min:{$range[0]}", "max:{$range[1]}",
                 // Los de línea no pueden ser más que el total del aula híbrida.
                 ...($field === 'hybrid_max_online' ? ['lte:hybrid_capacity'] : []),
             ])->all(),
