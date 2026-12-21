@@ -226,7 +226,7 @@ return [
         'empty' => 'Sin ausencias registradas.',
         'from' => 'Desde',
         'to' => 'Hasta',
-        'to_hint' => 'Días naturales (incluye sábados y domingos); máximo 60 por ciclo del programa. Se suman al fin del curso.',
+        'to_hint' => 'Días naturales (incluye sábados y domingos); máximo :max por ciclo del programa. Se suman al fin del curso.',
         'reason' => 'Motivo',
         'open' => 'sin fecha de regreso',
         'days' => '{1} 1 día|[2,*] :count días',

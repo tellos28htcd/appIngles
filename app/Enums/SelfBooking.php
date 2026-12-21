@@ -7,7 +7,8 @@ use Carbon\CarbonInterface;
 
 /**
  * Quién reserva las sesiones: recepción siempre puede; el alumno según la opción:
- * "No permitir" = no; "Día anterior" = desde el día siguiente; "A cualquier hora" = hoy y mañana.
+ * "No permitir" = no; "Día anterior" = desde el día siguiente; "A cualquier hora" = desde hoy;
+ * las dos, hasta los días posteriores de Mi Instituto.
  */
 enum SelfBooking: string
 {
@@ -28,30 +29,30 @@ enum SelfBooking: string
     }
 
     /**
-     * ¿El alumno puede reservar ese día? "Día anterior": desde mañana (sin tope); "A cualquier hora": hoy y mañana.
+     * ¿El alumno puede reservar ese día? "Día anterior": desde mañana; "A cualquier hora": desde hoy; hasta $daysAhead días después.
      */
-    public function allowsDay(CarbonInterface $date, CarbonInterface $today): bool
+    public function allowsDay(CarbonInterface $date, CarbonInterface $today, int $daysAhead): bool
     {
         // Solo las fechas (sin hora ni zona horaria).
         $days = (int) CarbonImmutable::parse($today->toDateString(), 'UTC')->diffInDays(CarbonImmutable::parse($date->toDateString(), 'UTC'), false);
 
         return match ($this) {
             self::Disabled => false,
-            self::DayBefore => $days >= 1,
-            self::AnyTime => $days >= 0 && $days <= 1,
+            self::DayBefore => $days >= 1 && $days <= $daysAhead,
+            self::AnyTime => $days >= 0 && $days <= $daysAhead,
         };
     }
 
     /** Aviso cuando el día está fuera de lo que permite. */
-    public function windowMessage(): string
+    public function windowMessage(int $daysAhead): string
     {
-        return __($this === self::AnyTime ? 'agenda.validation.today_or_tomorrow' : 'agenda.validation.day_before');
+        return trans_choice($this === self::AnyTime ? 'agenda.validation.today_or_tomorrow' : 'agenda.validation.day_before', $daysAhead, ['days' => $daysAhead]);
     }
 
     /** Regla que se le muestra al alumno en Mi agenda. */
-    public function studentRule(): string
+    public function studentRule(int $daysAhead): string
     {
-        return __($this === self::AnyTime ? 'agenda.student_rules_any_time' : 'agenda.student_rules');
+        return trans_choice($this === self::AnyTime ? 'agenda.student_rules_any_time' : 'agenda.student_rules', $daysAhead, ['days' => $daysAhead]);
     }
 
     /** ¿Recepción puede agendar por el alumno? */

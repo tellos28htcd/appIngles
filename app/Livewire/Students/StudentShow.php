@@ -224,13 +224,14 @@ class StudentShow extends Component
             'absenceReason' => Str::lower(__('students.absences.reason')),
         ]);
 
-        // Hasta 60 días naturales por ciclo del programa (se reinician al reinscribirse).
+        // Hasta los días naturales de Mi Instituto por ciclo del programa (se reinician al reinscribirse).
+        $max = $student->maxAbsenceDays();
         $requested = (int) Carbon::parse($data['absenceFrom'])->diffInDays(Carbon::parse($data['absenceTo'])) + 1;
         $used = $student->absenceDaysInCycle($this->absenceId);
 
-        if ($used + $requested > Student::MAX_ABSENCE_DAYS) {
+        if ($used + $requested > $max) {
             throw ValidationException::withMessages(['absenceTo' => __('students.absences.limit', [
-                'requested' => $requested, 'used' => $used, 'max' => Student::MAX_ABSENCE_DAYS, 'left' => max(0, Student::MAX_ABSENCE_DAYS - $used),
+                'requested' => $requested, 'used' => $used, 'max' => $max, 'left' => max(0, $max - $used),
             ])]);
         }
 

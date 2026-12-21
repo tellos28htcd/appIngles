@@ -101,10 +101,12 @@ class SchoolSettingsTest extends TestCase
         $this->actingAs($this->user(Role::SCHOOL_ADMIN, $this->schoolA));
         $defaults = ['mentoring_per_week' => 3, 'special_per_slot' => 2, 'hybrid_capacity' => 3, 'hybrid_max_online' => 2, 'rebalance_cutoff_minutes' => 3,
             'online_capacity' => 3, 'online_mentoring_capacity' => 2, 'online_presentation_capacity' => 1, 'club_presentation_capacity' => 1,
-            'online_club_presentation_capacity' => 1];
+            'online_club_presentation_capacity' => 1, 'hybrid_rooms_per_hour' => 2, 'virtual_rooms_per_hour' => 1, 'pronunciation_capacity' => 2,
+            'booking_days_ahead' => 1, 'absence_max_days' => 60, ...array_fill_keys(School::AGENDA_FLAGS, true)];
         $values = ['mentoring_per_week' => 4, 'special_per_slot' => 6, 'hybrid_capacity' => 5, 'hybrid_max_online' => 4, 'rebalance_cutoff_minutes' => 0,
             'online_capacity' => null, 'online_mentoring_capacity' => 3, 'online_presentation_capacity' => 2, 'club_presentation_capacity' => 3,
-            'online_club_presentation_capacity' => 2];
+            'online_club_presentation_capacity' => 2, 'hybrid_rooms_per_hour' => null, 'virtual_rooms_per_hour' => 3, 'pronunciation_capacity' => 4,
+            'booking_days_ahead' => 5, 'absence_max_days' => 90, ...array_fill_keys(School::AGENDA_FLAGS, false)];
 
         $page = Livewire::test(MySchool::class)->assertSee(__('schools.sections.agenda'));
         foreach ($defaults as $field => $value) {

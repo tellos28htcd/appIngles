@@ -268,8 +268,8 @@ return [
     'daily_limit_special_note' => 'Prácticas por día: hasta :hours (caso especial; los clubs no cuentan).',
     'next_activity' => 'Tu siguiente actividad: :label',
     'next_activity_title' => 'Tu siguiente actividad:',
-    'student_rules' => 'Reserva desde el día siguiente; para hoy, comunícate con Recepción.',
-    'student_rules_any_time' => 'Puedes reservar para hoy y mañana.',
+    'student_rules' => '{1} Puedes reservar para mañana; para hoy, comunícate con Recepción.|[2,*] Puedes reservar desde mañana y hasta :days días después; para hoy, comunícate con Recepción.',
+    'student_rules_any_time' => '{1} Puedes reservar para hoy y mañana.|[2,*] Puedes reservar desde hoy y hasta :days días después.',
 
     'idle' => [
         'open' => 'Teachers sin alumnos',
@@ -344,8 +344,8 @@ return [
         'week_not_ready' => 'La semana aún no está armada en el panel.',
         'past' => 'Esa hora ya pasó.',
         'self_disabled' => 'Las reservaciones las hace recepción.',
-        'day_before' => 'Solo puedes reservar a partir del día siguiente. Para reservar hoy, comunícate con Recepción.',
-        'today_or_tomorrow' => 'Solo puedes reservar para hoy y mañana. Para otro día, comunícate con Recepción.',
+        'day_before' => '{1} Solo puedes reservar para mañana. Para otro día, comunícate con Recepción.|[2,*] Solo puedes reservar desde mañana y hasta :days días después. Para otro día, comunícate con Recepción.',
+        'today_or_tomorrow' => '{1} Solo puedes reservar para hoy y mañana. Para otro día, comunícate con Recepción.|[2,*] Solo puedes reservar desde hoy y hasta :days días después. Para otro día, comunícate con Recepción.',
         'reception_only' => 'Este tipo de reservación se solicita en Recepción.',
         'in_person_only' => ':kind solo es presencial.',
         'mentoring_week' => 'Llegó al máximo de :max mentorías especiales por semana.',

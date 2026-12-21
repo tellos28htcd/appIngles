@@ -54,7 +54,7 @@
                         'extension' => trans_choice('students.fields.extension_days', $student->extensionDays()),
                         'withdrawn_on' => $date($student->withdrawn_on),
                         'graduated_on' => $date($student->graduated_on),
-                        'absence_days' => __('students.fields.absence_days_value', ['cycle' => $student->absenceDaysInCycle(), 'max' => \App\Models\Student::MAX_ABSENCE_DAYS, 'total' => $student->absenceDaysTotal()]),
+                        'absence_days' => __('students.fields.absence_days_value', ['cycle' => $student->absenceDaysInCycle(), 'max' => $student->maxAbsenceDays(), 'total' => $student->absenceDaysTotal()]),
                     ] as $field => $value)
                         <div class="flex min-w-0 flex-col">
                             <dt class="text-xs font-bold uppercase tracking-wide text-ink-500">{{ __("students.fields.$field") }}</dt>
@@ -325,7 +325,7 @@
 
             {{-- Ausencias --}}
             <x-ui.card :title="__('students.sections.absences')"
-                       :description="__('students.fields.absence_days_value', ['cycle' => $student->absenceDaysInCycle(), 'max' => \App\Models\Student::MAX_ABSENCE_DAYS, 'total' => $student->absenceDaysTotal()])">
+                       :description="__('students.fields.absence_days_value', ['cycle' => $student->absenceDaysInCycle(), 'max' => $student->maxAbsenceDays(), 'total' => $student->absenceDaysTotal()])">
                 @forelse ($student->absences as $absence)
                     <div wire:key="absence-{{ $absence->id }}" class="flex items-start gap-3">
                         <div class="flex min-w-0 flex-1 flex-col">
@@ -385,7 +385,7 @@
         <x-ui.modal wire:model="addingAbsence" :title="__($absenceId ? 'students.absences.edit' : 'students.absences.add')">
             <div class="grid gap-4 sm:grid-cols-2">
                 <x-ui.input name="absenceFrom" type="date" :label="__('students.absences.from')" wire:model="absenceFrom" required />
-                <x-ui.input name="absenceTo" type="date" :label="__('students.absences.to')" :hint="__('students.absences.to_hint')" wire:model="absenceTo" />
+                <x-ui.input name="absenceTo" type="date" :label="__('students.absences.to')" :hint="__('students.absences.to_hint', ['max' => $student->maxAbsenceDays()])" wire:model="absenceTo" />
             </div>
             <x-ui.input name="absenceReason" :label="__('students.absences.reason')" wire:model="absenceReason" maxlength="255" />
             <x-slot:footer>

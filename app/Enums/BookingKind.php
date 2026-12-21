@@ -117,12 +117,25 @@ enum BookingKind: string
     }
 
     /**
-     * ¿Cuenta para el límite de prácticas por día en esa escuela? La entrega de material cuenta solo si Mi Instituto
-     * lo indica ("La entrega de material cuenta como hora de práctica del día").
+     * ¿Cuenta para el límite de prácticas por día en esa escuela? La entrega de material y la presentación 1 a 1
+     * (presencial y en línea, cada una) cuentan solo si Mi Instituto lo indica.
      */
-    public function countsTowardsDailyLimit(School $school): bool
+    public function countsTowardsDailyLimit(School $school, ClubModality $modality): bool
     {
-        return $this === self::Material ? $school->material_counts_as_practice : $this->countsAsSession();
+        return match ($this) {
+            self::Material => $school->material_counts_as_practice,
+            self::Presentation => $modality === ClubModality::Online ? $school->online_presentation_counts_as_practice : $school->presentation_counts_as_practice,
+            default => $this->countsAsSession(),
+        };
+    }
+
+    /** ¿Cuenta para el máximo de clubs por día? La presentación en club, según Mi Instituto (presencial y en línea, cada una). */
+    public function countsTowardsClubLimit(School $school, ClubModality $modality): bool
+    {
+        return match ($this) {
+            self::ClubPresentation => $modality === ClubModality::Online ? $school->online_club_presentation_counts_as_club : $school->club_presentation_counts_as_club,
+            default => $this->usesClub(),
+        };
     }
 
     /** @return list<self> */

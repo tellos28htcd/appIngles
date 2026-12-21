@@ -12,6 +12,9 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['school_id', 'base_id', 'number', 'code', 'description', 'grade_type', 'is_active'])]
 class Activity extends Model
 {
+    /** Número de las actividades de pronunciación: 1P, 2P y SP (Mi Instituto limita cuántas hay en un aula). */
+    public const PRONUNCIATION_NUMBERS = [2, 5, 7];
+
     use Auditable, BelongsToSchool;
 
     protected function casts(): array

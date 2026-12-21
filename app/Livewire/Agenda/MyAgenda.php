@@ -79,9 +79,9 @@ class MyAgenda extends Component
         $day = CarbonImmutable::parse($date);
         abort_unless($day->startOfWeek(CarbonImmutable::MONDAY)->toDateString() === $this->week, 404);
 
-        $selfBooking = $this->school()->self_booking;
-        if ($selfBooking->studentCanBook() && ! $selfBooking->allowsDay($day, $this->today())) {
-            $this->dispatch('toast', type: 'warning', message: $selfBooking->windowMessage());
+        $school = $this->school();
+        if ($school->self_booking->studentCanBook() && ! $school->studentCanBookOn($day, $this->today())) {
+            $this->dispatch('toast', type: 'warning', message: $school->self_booking->windowMessage($school->booking_days_ahead));
 
             return;
         }
@@ -124,7 +124,7 @@ class MyAgenda extends Component
         $days = $planner->days($school, CarbonImmutable::parse($this->week));
         $holidays = $planner->holidays($school, $days);
 
-        return collect($days)->filter(fn (CarbonImmutable $day) => $school->self_booking->allowsDay($day, $this->today()) && ! isset($holidays[$day->toDateString()]))
+        return collect($days)->filter(fn (CarbonImmutable $day) => $school->studentCanBookOn($day, $this->today()) && ! isset($holidays[$day->toDateString()]))
             ->map(fn (CarbonImmutable $day) => $day->toDateString())->values()->all();
     }
 
@@ -236,7 +236,7 @@ class MyAgenda extends Component
 
         // Los días que el alumno no puede agendar (según Mi Instituto), en tono tenue como horas pasadas.
         foreach ($availability as $at => $cell) {
-            if (! $school->self_booking->allowsDay(CarbonImmutable::parse(explode('|', $at)[0]), $this->today())) {
+            if (! $school->studentCanBookOn(CarbonImmutable::parse(explode('|', $at)[0]), $this->today())) {
                 $availability[$at]['past'] = true;
             }
         }
@@ -247,7 +247,7 @@ class MyAgenda extends Component
             'bookableDays' => collect($this->bookableDays())->mapWithKeys(fn (string $day) => [$day => Str::ucfirst(CarbonImmutable::parse($day)->translatedFormat('l j \d\e F'))])->all(),
             'roomNumbers' => Classroom::query()->ofCatalog($school->id)->orderByRaw('CAST(name AS UNSIGNED)')->orderBy('name')->get(['id', 'name'])->values()
                 ->mapWithKeys(fn (Classroom $room, int $index) => [$room->id => ctype_digit((string) $room->name) ? (int) $room->name : $index + 1])->all(),
-            'studentRule' => $school->self_booking->studentRule(),
+            'studentRule' => $school->self_booking->studentRule($school->booking_days_ahead),
             'studentReasons' => $this->studentReasons()->pluck('name', 'id')->all(),
             'slotLabel' => $this->slotId ? ScheduleSlot::query()->find($this->slotId)?->range() : null,
             'days' => $days,

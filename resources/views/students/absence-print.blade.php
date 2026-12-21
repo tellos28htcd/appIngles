@@ -45,14 +45,14 @@
                 <dd>{{ $absence->reason }}</dd>
             @endif
             <dt class="font-semibold">{{ __('students.absences.document_used') }}</dt>
-            <dd>{{ __('students.absences.document_used_value', ['used' => $used, 'max' => \App\Models\Student::MAX_ABSENCE_DAYS]) }}</dd>
+            <dd>{{ __('students.absences.document_used_value', ['used' => $used, 'max' => $student->maxAbsenceDays()]) }}</dd>
             <dt class="font-semibold">{{ __('students.absences.document_left') }}</dt>
             <dd>{{ trans_choice('students.absences.days', $left) }}</dd>
             <dt class="font-semibold">{{ __('students.fields.course_ends_on') }}</dt>
             <dd>{{ $date($student->courseEndsOn()) }}</dd>
         </dl>
 
-        <p class="mt-8 text-sm leading-relaxed text-ink-700">{{ __('students.absences.document_body', ['max' => \App\Models\Student::MAX_ABSENCE_DAYS]) }}</p>
+        <p class="mt-8 text-sm leading-relaxed text-ink-700">{{ __('students.absences.document_body', ['max' => $student->maxAbsenceDays()]) }}</p>
 
         <div class="mt-24 grid grid-cols-2 gap-16 text-center text-sm">
             <div class="border-t border-ink-900 pt-2">{{ __('students.absences.document_sign_student') }}<br><span class="text-ink-500">{{ $student->fullName() }}</span></div>

@@ -48,6 +48,17 @@ menciona uno de estos valores como fijo, manda Mi Instituto:
 | Alumnos por aula en mentoría especial, presencial / en línea (`mentoring_capacity`, `online_mentoring_capacity`) | 2 / 2 | El aula queda solo para mentoría. |
 | Alumnos por aula en presentación 1 a 1 en línea (`online_presentation_capacity`) | 1 | La presencial es siempre de 1. |
 | Presentaciones por club, presencial / en línea (`club_presentation_capacity`, `online_club_presentation_capacity`) | 1 / 1 | Alumnos que presentan en un mismo club. |
+| Aulas físicas en línea por hora (`hybrid_rooms_per_hour`, 21-dic-2026) | 2 | Aulas físicas que pueden tener alumnos en línea a la misma hora (práctica, mentoría y presentación 1 a 1; no clubs). Vacío: sin máximo. |
+| Aulas home office en línea por hora (`virtual_rooms_per_hour`, 21-dic-2026) | 1 | Aulas virtuales en uso a la misma hora, solo con teacher en el panel (no clubs). Vacío: sin máximo. |
+| Alumnos por aula en pronunciación (`pronunciation_capacity`, 21-dic-2026) | 2 | Actividades 1P, 2P y SP (números 2, 5 y 7) juntas; los demás lugares son para otras actividades. Vacío: sin máximo. |
+| Días posteriores en que puede agendar el alumno (`booking_days_ahead`, 21-dic-2026) | 1 | Días naturales; aplica a "Día anterior" (desde mañana) y a "A cualquier hora" (desde hoy). Recepción no tiene este límite. Máximo 14. |
+| Días de solicitud de ausencia (`absence_max_days`, 21-dic-2026) | 60 | Por alumno en cada ciclo del programa (expediente e impresión). |
+| La presentación 1 a 1 presencial / en línea cuenta para el máximo de horas (`presentation_counts_as_practice`, `online_presentation_counts_as_practice`) | Sí / Sí | Máximo de horas por día del alumno. |
+| La presentación en club presencial / en línea cuenta para el máximo de club (`club_presentation_counts_as_club`, `online_club_presentation_counts_as_club`) | Sí / Sí | Máximo de clubs por día. |
+
+Los máximos por hora y por aula se revisan en `RoomBalancer` (`excess`), así que aplican al agendar, al mover a mano, al
+abrir lugar, al equilibrar y en la lista de espera. Si una hora ya los pasaba, no se saca a nadie: ningún movimiento la
+empeora y el equilibrio la corrige primero.
 
 El cupo de clubs (presenciales y en línea) es la **capacidad de cada aula** en Configuración →
 Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales con teacher programado a esa hora.

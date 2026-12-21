@@ -27,7 +27,7 @@ class StudentAbsencePrintController extends Controller
             'student' => $student,
             'absence' => $absence,
             'used' => $used,
-            'left' => max(0, Student::MAX_ABSENCE_DAYS - $used),
+            'left' => max(0, $student->maxAbsenceDays() - $used),
             'brand' => Brand::current(),
         ]);
     }

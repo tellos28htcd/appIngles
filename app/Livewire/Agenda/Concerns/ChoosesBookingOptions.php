@@ -62,7 +62,8 @@ trait ChoosesBookingOptions
         $others = array_values(array_filter($this->choices, fn (string $choice) => strtok($choice, '|') !== $slotId));
         // Solo cuentan las que van al límite de prácticas del día (la entrega de material, según Mi Instituto).
         $school = School::query()->find(auth()->user()->school_id);
-        $counts = fn (string $choice) => $school === null || (BookingKind::tryFrom(explode('|', $choice)[1] ?? '')?->countsTowardsDailyLimit($school) ?? true);
+        $counts = fn (string $choice) => $school === null || (BookingKind::tryFrom(explode('|', $choice)[1] ?? '')
+            ?->countsTowardsDailyLimit($school, ClubModality::tryFrom(explode('|', $choice)[2] ?? '') ?? ClubModality::InPerson) ?? true);
 
         if ($counts($value) && count(array_filter($others, $counts)) >= $this->maxChoices()) {
             $this->dispatch('toast', type: 'error', message: __('agenda.validation.max_choices', ['max' => $this->maxChoices()]));

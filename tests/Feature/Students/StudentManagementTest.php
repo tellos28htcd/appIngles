@@ -442,6 +442,13 @@ class StudentManagementTest extends TestCase
         // Los días de ausencia se suman al fin del curso: contrato 2026-01-05 + 365 + 60.
         $this->assertSame('2027-03-06', $student->courseEndsOn()->toDateString());
 
+        // Mi Instituto puede subir el máximo.
+        $this->schoolA->update(['absence_max_days' => 61]);
+        Livewire::test(StudentShow::class, ['student' => $student])
+            ->call('editAbsence')->set('absenceFrom', '2026-08-01')->set('absenceTo', '2026-08-02')->call('saveAbsence')->assertHasErrors('absenceTo')
+            ->set('absenceTo', '2026-08-01')->call('saveAbsence')->assertHasNoErrors();
+        $student->absences()->whereDate('starts_on', '2026-08-01')->delete();
+
         // La reinscripción abre un ciclo nuevo y el conteo vuelve a empezar.
         $student->enrollments()->create(['school_id' => $this->schoolA->id, 'reenrolled_on' => '2027-01-05']);
         $this->assertSame([0, 60], [$student->fresh(['absences', 'enrollments'])->absenceDaysInCycle(), $student->absenceDaysTotal()]);

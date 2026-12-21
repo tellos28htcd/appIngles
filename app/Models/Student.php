@@ -181,9 +181,6 @@ class Student extends Model
     /** Días del programa (1 año); cada reinscripción inicia otro ciclo de 365 días. */
     public const PROGRAM_DAYS = 365;
 
-    /** Días de solicitud de ausencia que se pueden autorizar por ciclo del programa. */
-    public const MAX_ABSENCE_DAYS = 60;
-
     /** Primera ficha de inscripción del alumno (de ella sale la fecha base del fin del curso). */
     public function firstEnrollment(): ?StudentEnrollment
     {
@@ -252,7 +249,13 @@ class Student extends Model
         return (int) $this->absences->sum(fn (StudentAbsence $absence) => $absence->days());
     }
 
-    /** Días de solicitud de ausencia del ciclo vigente (máximo 60). */
+    /** Días de solicitud de ausencia que se pueden autorizar por ciclo del programa (Mi Instituto). */
+    public function maxAbsenceDays(): int
+    {
+        return (int) ($this->school->absence_max_days ?? 60);
+    }
+
+    /** Días de solicitud de ausencia del ciclo vigente (máximo, maxAbsenceDays). */
     public function absenceDaysInCycle(?int $exceptAbsenceId = null): int
     {
         $start = $this->cycleStartsOn();

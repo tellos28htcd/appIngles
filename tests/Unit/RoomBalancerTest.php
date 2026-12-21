@@ -53,6 +53,31 @@ class RoomBalancerTest extends TestCase
         $this->assertFalse(RoomBalancer::fits($room, array_fill(0, 6, $this->item('a', 5))));
     }
 
+    public function test_the_limits_of_my_school_apply_to_the_whole_hour(): void
+    {
+        $limits = fn (string $group) => ['online_capacity' => 3, 'pronunciation_capacity' => 2, 'group_limit' => $group === 'virtual' ? 1 : 2];
+        $rooms = [];
+        foreach (['a' => 'physical', 'b' => 'physical', 'c' => 'physical', 'v' => 'virtual', 'w' => 'virtual'] as $key => $group) {
+            $rooms[$key] = [...$this->room(ord($key), 5, $group), ...$limits($group)];
+        }
+        $online = $this->item('', 5, online: true);
+
+        // Vacía: 2 aulas físicas con 3 en línea y 1 virtual con 5.
+        $this->assertSame(11, RoomBalancer::totalSeats($rooms, [], $online, ['a', 'b', 'c', 'v', 'w']));
+        // Con dos físicas y una virtual en uso, no se abre otra.
+        $items = [$this->item('a', 5, online: true), $this->item('b', 5, online: true), $this->item('v', 5, online: true)];
+        $this->assertSame([0, 0, 2], [RoomBalancer::seatsFor($rooms, $items, 'c', $online), RoomBalancer::seatsFor($rooms, $items, 'w', $online), RoomBalancer::seatsFor($rooms, $items, 'a', $online)]);
+        $this->assertSame(5, RoomBalancer::seatsFor($rooms, $items, 'c', $this->item('', 5)));
+
+        // Tres de pronunciación en un aula: el balanceo saca a uno aunque las cargas ya estén parejas.
+        $items = [...array_fill(0, 3, [...$this->item('a', 10), 'pronunciation' => true]), $this->item('b', 30), $this->item('c', 30)];
+        $this->assertSame(1, RoomBalancer::excess($rooms, $items));
+        foreach (RoomBalancer::rebalance($rooms, $items) as $id => $room) {
+            $items[$id]['room'] = $room;
+        }
+        $this->assertSame(0, RoomBalancer::excess($rooms, $items));
+    }
+
     public function test_moving_the_in_person_student_turns_the_hybrid_room_into_an_online_one_with_a_seat(): void
     {
         // Aula a: 4 presenciales; aula b: 2 en línea y 1 presencial. Solo en línea caben 3.

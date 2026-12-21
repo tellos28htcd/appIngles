@@ -8,9 +8,10 @@ namespace App\Support;
  *
  * Trabaja con arreglos simples (no consulta la base):
  * - Aula: ['group' => 'physical'|'virtual', 'capacity' => int, 'teacher_id' => ?int], y opcionales 'hybrid_capacity',
- *   'hybrid_max_online' (Mi Instituto; sin ellos, HYBRID_CAPACITY y HYBRID_MAX_ONLINE) y 'online_capacity'.
+ *   'hybrid_max_online' (Mi Instituto; sin ellos, HYBRID_CAPACITY y HYBRID_MAX_ONLINE), 'online_capacity',
+ *   'pronunciation_capacity' y 'group_limit' (null = sin máximo).
  * - Alumno (reservación): ['room' => ?string, 'weight' => int, 'online' => bool,
- *   'movable' => bool, 'excluded' => list<int>].
+ *   'movable' => bool, 'excluded' => list<int>] y opcional 'pronunciation' => bool.
  *
  * Reglas de un aula:
  * - Física híbrida (presenciales y en línea): hasta su cupo híbrido (sin pasar su cupo) y a lo más los de línea que permite.
@@ -20,6 +21,9 @@ namespace App\Support;
  * - Un aula virtual vacía está "cerrada": se abre solo cuando el alumno ya no cabe en las físicas ni en una virtual
  *   abierta (con alumnos). Ya abierta, entra al balanceo como las demás.
  * - Nunca con un teacher que el alumno excluyó en su expediente.
+ * - Máximos de Mi Instituto (excess): alumnos con pronunciación en un aula ('pronunciation_capacity') y aulas de cada grupo
+ *   con alumnos en línea a la misma hora ('group_limit'). Si una hora ya los pasaba, ningún movimiento la empeora y el
+ *   balanceo la corrige primero.
  * - Con un alumno 'exclusive', nadie más.
  * - Con un alumno 'only' (mentoría especial, entrega de material o presentación 1 a 1), solo alumnos de ese mismo tipo, hasta 'only_capacity'.
  */
@@ -82,21 +86,105 @@ final class RoomBalancer
     }
 
     /**
-     * Cuántos alumnos como $item caben todavía en el aula.
+     * Cuánto pasa la hora de los máximos de Mi Instituto: alumnos con pronunciación de más en un aula y aulas de más con
+     * alumnos en línea (físicas y virtuales, cada grupo con el suyo). 0 = dentro de los máximos.
      *
-     * @param  array{group: string, capacity: int, teacher_id: ?int}  $room
-     * @param  list<array<string, mixed>>  $items  alumnos que ya están en el aula
+     * @param  array<string, array<string, mixed>>  $rooms
+     * @param  array<int|string, array<string, mixed>>  $items
+     */
+    public static function excess(array $rooms, array $items): int
+    {
+        $pronunciation = [];
+        $online = [];
+
+        foreach ($items as $item) {
+            $key = $item['room'];
+
+            if ($key === null || ! isset($rooms[$key])) {
+                continue;
+            }
+            if ($item['pronunciation'] ?? false) {
+                $pronunciation[$key] = ($pronunciation[$key] ?? 0) + 1;
+            }
+            if ($item['online'] || $rooms[$key]['group'] === 'virtual') {
+                $online[$rooms[$key]['group']][$key] = true;
+            }
+        }
+
+        $excess = 0;
+
+        foreach ($pronunciation as $key => $count) {
+            $excess += max(0, $count - ($rooms[$key]['pronunciation_capacity'] ?? $count));
+        }
+        foreach ($online as $used) {
+            $excess += max(0, count($used) - ($rooms[array_key_first($used)]['group_limit'] ?? count($used)));
+        }
+
+        return $excess;
+    }
+
+    /**
+     * ¿El alumno puede entrar a esa aula sin pasar los máximos de Mi Instituto? (No revisa el cupo: eso es fits.)
+     *
+     * @param  array<string, array<string, mixed>>  $rooms  todas las aulas de la hora
+     * @param  array<int|string, array<string, mixed>>  $items
      * @param  array<string, mixed>  $item
      */
-    public static function seatsFor(array $room, array $items, array $item): int
+    public static function withinLimits(array $rooms, array $items, string $key, array $item): bool
+    {
+        return self::excess($rooms, [...$items, [...$item, 'room' => $key]]) <= self::excess($rooms, $items);
+    }
+
+    /**
+     * Cuántos alumnos como $item caben todavía en el aula $key.
+     *
+     * @param  array<string, array<string, mixed>>  $rooms  todas las aulas de la hora
+     * @param  array<int|string, array<string, mixed>>  $items
+     * @param  array<string, mixed>  $item
+     */
+    public static function seatsFor(array $rooms, array $items, string $key, array $item): int
     {
         $seats = 0;
+        $item = [...$item, 'room' => $key];
 
-        while ($seats < 100 && self::fits($room, [...$items, ...array_fill(0, $seats + 1, $item)])) {
+        while ($seats < 100 && self::fits($rooms[$key], [...self::itemsIn($items, $key), $item]) && self::withinLimits($rooms, $items, $key, $item)) {
+            $items[] = $item;
             $seats++;
         }
 
         return $seats;
+    }
+
+    /**
+     * Cuántos alumnos como $item caben en total en las aulas $targets, sin abrir más aulas en línea de las permitidas:
+     * primero las que ya tienen alumnos en línea y luego las de más lugares.
+     *
+     * @param  array<string, array<string, mixed>>  $rooms  todas las aulas de la hora
+     * @param  array<int|string, array<string, mixed>>  $items
+     * @param  array<string, mixed>  $item
+     * @param  list<string>  $targets
+     */
+    public static function totalSeats(array $rooms, array $items, array $item, array $targets): int
+    {
+        $order = [];
+        foreach ($targets as $key) {
+            $inRoom = self::itemsIn($items, $key);
+            $open = $rooms[$key]['group'] === 'virtual' ? $inRoom !== [] : self::isHybrid($rooms[$key], $inRoom);
+            $order[$key] = [(int) $open, self::seatsFor($rooms, $items, $key, $item)];
+        }
+        arsort($order);
+
+        $total = 0;
+        foreach (array_keys($order) as $key) {
+            $free = self::seatsFor($rooms, $items, $key, $item);
+            $total += $free;
+
+            for ($seat = 0; $seat < $free; $seat++) {
+                $items[] = [...$item, 'room' => $key];
+            }
+        }
+
+        return $total;
     }
 
     /**
@@ -107,14 +195,15 @@ final class RoomBalancer
      * @param  array<string, array{group: string, capacity: int, teacher_id: ?int}>  $rooms
      * @param  array<int|string, array<string, mixed>>  $items
      * @param  array<string, mixed>  $item
+     * @param  array<string, array<string, mixed>>|null  $allRooms  todas las aulas de la hora, si $rooms son solo algunas
      */
-    public static function bestRoom(array $rooms, array $items, array $item, bool $random = true): ?string
+    public static function bestRoom(array $rooms, array $items, array $item, bool $random = true, ?array $allRooms = null): ?string
     {
         $loads = self::loads($rooms, $items);
         $candidates = [];
 
         foreach ($rooms as $key => $room) {
-            if (self::fits($room, [...self::itemsIn($items, (string) $key), $item])) {
+            if (self::fits($room, [...self::itemsIn($items, (string) $key), $item]) && self::withinLimits($allRooms ?? $rooms, $items, (string) $key, $item)) {
                 $candidates[(string) $key] = $loads[$key];
             }
         }
@@ -167,7 +256,7 @@ final class RoomBalancer
                 continue;
             }
 
-            $key = self::bestRoom($targetRooms, $after, $item, random: false);
+            $key = self::bestRoom($targetRooms, $after, $item, random: false, allRooms: $rooms);
 
             if ($key === null) {
                 continue;
@@ -291,14 +380,16 @@ final class RoomBalancer
         $squares = self::squares(self::loads($rooms, $items));
         $hybrids = self::hybridCount($rooms, $items);
         $best = null;
-        $bestScore = [0, 0];
+        $excess = self::excess($rooms, $items);
+        $bestScore = [0, 0, 0];
 
         foreach (self::moves($rooms, $items) as $changes) {
             $after = self::apply($items, $changes);
-            $score = [$squares - self::squares(self::loads($rooms, $after)), $hybrids - self::hybridCount($rooms, $after)];
+            // Primero lo que corrige los máximos de Mi Instituto; luego cargas más parejas; con las mismas, menos aulas híbridas.
+            $score = [$excess - self::excess($rooms, $after), $squares - self::squares(self::loads($rooms, $after)), $hybrids - self::hybridCount($rooms, $after)];
 
             // Equilibrar no abre un aula virtual vacía.
-            if (self::better($score, $bestScore) && ! self::opensVirtual($rooms, $items, $changes) && self::valid($rooms, $after, $changes, $items)) {
+            if ($score > $bestScore && ! self::opensVirtual($rooms, $items, $changes) && self::valid($rooms, $after, $changes, $items)) {
                 [$best, $bestScore] = [$changes, $score];
             }
         }
@@ -370,7 +461,7 @@ final class RoomBalancer
     }
 
     /**
-     * ¿Siguen cabiendo las aulas que tocó el movimiento?
+     * ¿Siguen cabiendo las aulas que tocó el movimiento, sin pasarse más de los máximos de Mi Instituto?
      *
      * @param  array<string, array<string, mixed>>  $rooms
      * @param  array<int|string, array<string, mixed>>  $after
@@ -387,7 +478,7 @@ final class RoomBalancer
             }
         }
 
-        return true;
+        return self::excess($rooms, $after) <= self::excess($rooms, $before);
     }
 
     /** @param  array<string, int>  $loads */
@@ -408,21 +499,6 @@ final class RoomBalancer
         }
 
         return $count;
-    }
-
-    /**
-     * ¿El movimiento mejora (primero cargas más parejas; con las mismas, menos aulas híbridas) y supera al mejor?
-     *
-     * @param  array{int, int}  $score  [baja de la suma de cuadrados, aulas híbridas que se quitan]
-     * @param  array{int, int}  $bestScore
-     */
-    private static function better(array $score, array $bestScore): bool
-    {
-        if ($score[0] < 0 || ($score[0] === 0 && $score[1] <= 0)) {
-            return false;
-        }
-
-        return $score[0] > $bestScore[0] || ($score[0] === $bestScore[0] && $score[1] > $bestScore[1]);
     }
 
     /**

@@ -1078,7 +1078,7 @@ class AgendaTest extends TestCase
 
         // El mismo día no se abre la ventana: se le avisa que lo haga con Recepción.
         Livewire::test(MyAgenda::class)->call('openSlot', self::MONDAY, $this->slots[9]->id)
-            ->assertDispatched('toast', type: 'warning', message: __('agenda.validation.day_before'))->assertSet('choosing', null);
+            ->assertDispatched('toast', type: 'warning', message: trans_choice('agenda.validation.day_before', 1))->assertSet('choosing', null);
 
         // "A cualquier hora del día": hoy y mañana; pasado mañana ya no.
         $this->school->update(['self_booking' => SelfBooking::AnyTime]);
@@ -1086,12 +1086,128 @@ class AgendaTest extends TestCase
         $book = fn (string $date) => app(AgendaService::class)->book($this->school, $student, CarbonImmutable::parse($date),
             $this->slots[9], BookingKind::Session, ClubModality::InPerson, null, $user, byReception: false);
         $this->assertSame(self::MONDAY, $book(self::MONDAY)->date->toDateString());
-        $this->assertTrue(SelfBooking::AnyTime->allowsDay(CarbonImmutable::parse(self::MONDAY)->addDay(), CarbonImmutable::parse(self::MONDAY)));
-        $this->assertThrows(fn () => $book(CarbonImmutable::parse(self::MONDAY)->addDays(2)->toDateString()), ValidationException::class, __('agenda.validation.today_or_tomorrow'));
+        $this->assertTrue(SelfBooking::AnyTime->allowsDay(CarbonImmutable::parse(self::MONDAY)->addDay(), CarbonImmutable::parse(self::MONDAY), 1));
+        $this->assertThrows(fn () => $book(CarbonImmutable::parse(self::MONDAY)->addDays(2)->toDateString()), ValidationException::class, trans_choice('agenda.validation.today_or_tomorrow', 1));
 
-        Livewire::test(MyAgenda::class)->assertSee(__('agenda.student_rules_any_time'))->assertDontSee('Nueva reservación» puedes')
+        Livewire::test(MyAgenda::class)->assertSee(trans_choice('agenda.student_rules_any_time', 1))->assertDontSee('Nueva reservación» puedes')
             ->call('openSlot', CarbonImmutable::parse(self::MONDAY)->addDays(2)->toDateString(), $this->slots[9]->id)
-            ->assertDispatched('toast', type: 'warning', message: __('agenda.validation.today_or_tomorrow'))->assertSet('choosing', null);
+            ->assertDispatched('toast', type: 'warning', message: trans_choice('agenda.validation.today_or_tomorrow', 1))->assertSet('choosing', null);
+    }
+
+    public function test_the_student_books_up_to_the_days_ahead_of_my_school(): void
+    {
+        $today = CarbonImmutable::parse(self::MONDAY);
+        $allowed = fn (SelfBooking $option, int $ahead): array => array_values(array_filter(range(0, 5),
+            fn (int $days) => tap($this->school)->update(['self_booking' => $option, 'booking_days_ahead' => $ahead])->studentCanBookOn($today->addDays($days), $today)));
+
+        $this->assertSame([1], $allowed(SelfBooking::DayBefore, 1));
+        $this->assertSame([1, 2, 3], $allowed(SelfBooking::DayBefore, 3));
+        $this->assertSame([0, 1], $allowed(SelfBooking::AnyTime, 1));
+        $this->assertSame([0, 1, 2, 3], $allowed(SelfBooking::AnyTime, 3));
+        $this->assertSame([], $allowed(SelfBooking::Disabled, 3));
+
+        // El lunes a dos días (desde el sábado): el alumno no puede con 1 y sí con 2; Recepción siempre.
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 09:00', 'America/Mexico_City')->subDays(2));
+        $user = $this->user(Role::STUDENT);
+        $student = $this->student($user);
+        $book = fn (Student $student, bool $byReception) => app(AgendaService::class)->book($this->school, $student, $today, $this->slots[9],
+            BookingKind::Session, ClubModality::InPerson, null, $user, byReception: $byReception);
+        $this->school->update(['self_booking' => SelfBooking::DayBefore, 'booking_days_ahead' => 1]);
+        $this->assertThrows(fn () => $book($student, false), ValidationException::class, trans_choice('agenda.validation.day_before', 1));
+        $this->assertSame(self::MONDAY, $book($this->student(), true)->date->toDateString());
+        $this->school->update(['booking_days_ahead' => 2]);
+        $this->assertSame(self::MONDAY, $book($student, false)->date->toDateString());
+    }
+
+    public function test_only_two_pronunciation_students_share_a_room_and_the_others_go_to_another(): void
+    {
+        $this->weights();
+        $this->school->update(['session_capacity' => 5]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        // Dulce lleva más carga, pero Melissa ya tiene dos de pronunciación (1P y 2P).
+        $this->seat($this->student(), $melissa, 2)->update(['status' => BookingStatus::Attended]);
+        $this->seat($this->student(), $melissa, 5)->update(['status' => BookingStatus::Attended]);
+        $this->seat($this->student(), $dulce, 4)->update(['status' => BookingStatus::Attended]);
+        $this->seat($this->student(), $dulce, 6)->update(['status' => BookingStatus::Attended]);
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        $ana = $this->studentAt(2);
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        $this->assertSame([2, $dulce->id], [($booking = Booking::where('student_id', $ana->id)->sole())->activity_number, $booking->teacher_id]);
+
+        // Una actividad que no es de pronunciación sí entra con Melissa; el aula de Melissa no se ofrece a Ana.
+        $this->receptionBooks($bob = $this->student(), 9)->assertDispatched('toast', type: 'success');
+        $this->assertSame($melissa->id, Booking::where('student_id', $bob->id)->sole()->teacher_id);
+        $this->assertSame([$this->rooms[1]->id], array_keys(app(AgendaService::class)->roomChoices($booking)));
+
+        // Sin máximo en Mi Instituto, se le ofrecen las dos.
+        $this->school->update(['pronunciation_capacity' => null]);
+        $this->assertCount(2, app(AgendaService::class)->roomChoices($booking));
+    }
+
+    /** Alumno que lleva calificadas las actividades anteriores de la primera lección. */
+    private function studentAt(int $activity): Student
+    {
+        $student = $this->student();
+        $grade = Grade::firstOrCreate(['school_id' => $this->school->id, 'code' => 'A'], ['name' => 'Excelente', 'type' => GradeType::Score, 'sort_order' => 1, 'is_active' => true]);
+        foreach (range(1, $activity - 1) as $number) {
+            KardexEntry::create(['school_id' => $this->school->id, 'student_id' => $student->id, 'kind' => BookingKind::Session, 'book_id' => $this->firstLesson->book_id,
+                'lesson_id' => $this->firstLesson->id, 'activity_number' => $number, 'sort_order' => $number, 'points' => $number * 10, 'grade_id' => $grade->id, 'session_date' => '2026-07-20']);
+        }
+
+        return $student;
+    }
+
+    public function test_the_online_student_waits_when_the_rooms_with_online_students_of_the_hour_are_used_up(): void
+    {
+        $this->school->update(['session_capacity' => 5, 'online_capacity' => 3, 'hybrid_capacity' => 3, 'hybrid_max_online' => 2, 'hybrid_rooms_per_hour' => 1]);
+        $melissa = Teacher::where('short_name', 'MELISSA')->sole();
+        foreach (range(1, 3) as $i) {
+            $this->seat($this->student(), $melissa, 1)->update(['modality' => 'online', 'status' => BookingStatus::Attended]);
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        // El aula de Dulce está vacía, pero ya hay un aula física con alumnos en línea.
+        $this->receptionBooks($this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'error');
+        $this->receptionBooks($this->student(), 9)->assertDispatched('toast', type: 'success');
+
+        $this->school->update(['books_without_classroom' => true]);
+        $this->receptionBooks($waiting = $this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'warning');
+        $this->assertTrue(Booking::where('student_id', $waiting->id)->sole()->is_waitlist);
+
+        $this->school->update(['hybrid_rooms_per_hour' => 2]);
+        $this->receptionBooks($felix = $this->student(), 9, 'session', 'online')->assertDispatched('toast', type: 'success');
+        $this->assertFalse(Booking::where('student_id', $felix->id)->sole()->is_waitlist);
+    }
+
+    public function test_my_school_decides_which_presentations_count_for_the_hours_and_clubs_of_the_day(): void
+    {
+        $this->school->update(['max_sessions' => 1, 'max_clubs' => 1]);
+        $club = $this->clubSession(9);
+        $reception = $this->user(Role::RECEPTION);
+        $counts = function (string $has, string $modality, BookingKind $wants, string $flag) use ($club, $reception): array {
+            return array_map(function (bool $value) use ($has, $modality, $wants, $flag, $club, $reception): bool {
+                $this->school->update([$flag => $value]);
+                $student = $this->student();
+                Booking::create(['school_id' => $this->school->id, 'student_id' => $student->id, 'date' => self::MONDAY, 'schedule_slot_id' => $this->slots[10]->id,
+                    'kind' => $has, 'modality' => $modality, 'status' => BookingStatus::Booked]);
+                try {
+                    app(AgendaService::class)->book($this->school->refresh(), $student, CarbonImmutable::parse(self::MONDAY), $this->slots[9], $wants, ClubModality::InPerson,
+                        $wants === BookingKind::Club ? $club->id : null, $reception, byReception: true);
+                } catch (ValidationException $exception) {
+                    $this->assertSame(__($wants === BookingKind::Club ? 'agenda.validation.max_clubs' : 'agenda.validation.max_sessions', ['max' => 1]), $exception->getMessage());
+
+                    return true;
+                }
+
+                return false;
+            }, [true, false]);
+        };
+
+        $this->assertSame([true, false], $counts('presentation', 'in_person', BookingKind::Session, 'presentation_counts_as_practice'));
+        $this->assertSame([true, false], $counts('presentation', 'online', BookingKind::Session, 'online_presentation_counts_as_practice'));
+        $this->assertSame([true, false], $counts('club_presentation', 'in_person', BookingKind::Club, 'club_presentation_counts_as_club'));
+        $this->assertSame([true, false], $counts('club_presentation', 'online', BookingKind::Club, 'online_club_presentation_counts_as_club'));
     }
 
     public function test_the_club_minimum_lesson_of_the_student_file_comes_before_the_one_of_my_school(): void

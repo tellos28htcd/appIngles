@@ -122,6 +122,29 @@ class SchoolForm extends Form
 
     public ?int $online_club_presentation_capacity = 1;
 
+    /** Aulas con alumnos en línea a la misma hora: físicas y home office (vacío = sin máximo). */
+    public ?int $hybrid_rooms_per_hour = 2;
+
+    public ?int $virtual_rooms_per_hour = 1;
+
+    /** Alumnos con 1P, 2P o SP en una misma aula (vacío = sin máximo). */
+    public ?int $pronunciation_capacity = 2;
+
+    /** Hasta cuántos días después de hoy reserva el alumno. */
+    public ?int $booking_days_ahead = 1;
+
+    /** Días de solicitud de ausencia por ciclo del programa. */
+    public ?int $absence_max_days = 60;
+
+    /** ¿Las presentaciones cuentan para el máximo de horas (1 a 1) o de clubs (en club) del día? */
+    public bool $presentation_counts_as_practice = true;
+
+    public bool $online_presentation_counts_as_practice = true;
+
+    public bool $club_presentation_counts_as_club = true;
+
+    public bool $online_club_presentation_counts_as_club = true;
+
     /** ¿La entrega de material cuenta como hora de práctica del día? */
     public bool $material_counts_as_practice = true;
 
@@ -147,7 +170,7 @@ class SchoolForm extends Form
                 'code', 'enrollment_prefix', 'name', 'state_id', 'municipality_id', 'last_folio_series_a', 'last_folio_series_b',
                 'brand_primary', 'session_capacity', 'timezone', 'currency', 'max_sessions', 'max_clubs', 'online_club_capacity', 'club_min_lesson_number', 'access_expiry_days', 'waitlist_offer_minutes',
                 'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress', 'material_counts_as_practice',
-                ...array_keys(School::AGENDA_RULES),
+                ...array_keys(School::AGENDA_RULES), ...School::AGENDA_FLAGS,
             ]),
             ...array_map(fn ($value) => (string) $value, $school->only([
                 'street', 'exterior_number', 'interior_number', 'neighborhood', 'postal_code', 'phone', 'rfc', 'legal_name',
@@ -196,6 +219,7 @@ class SchoolForm extends Form
             'hybrid_clubs' => ['boolean'],
             'requires_progress' => ['boolean'],
             'material_counts_as_practice' => ['boolean'],
+            ...array_fill_keys(School::AGENDA_FLAGS, ['boolean']),
             'self_booking' => ['required', Rule::enum(SelfBooking::class)],
             'course_end_from' => ['required', Rule::enum(CourseEndFrom::class)],
             'max_sessions_scope' => ['required', Rule::enum(MaxSessionsScope::class)],

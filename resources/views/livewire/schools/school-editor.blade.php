@@ -188,6 +188,11 @@
                                 wire:model="form.{{ $field }}" min="{{ $min }}" max="{{ $max }}" inputmode="numeric" class="tabular-nums" :required="! in_array($field, \App\Models\School::OPTIONAL_AGENDA_RULES, true)" />
                 @endforeach
             </div>
+            <div class="grid gap-x-8 lg:grid-cols-2">
+                @foreach (\App\Models\School::AGENDA_FLAGS as $flag)
+                    <x-ui.toggle name="form.{{ $flag }}" :label="__('schools.fields.'.$flag)" wire:model="form.{{ $flag }}" />
+                @endforeach
+            </div>
         </x-ui.card>
 
         {{-- Acciones: fijas abajo en móvil --}}
