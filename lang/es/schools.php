@@ -112,7 +112,7 @@ return [
         'hybrid_max_online' => 'Alumnos en línea en sesión híbrida',
         'hybrid_max_online_hint' => 'De ese total, cuántos pueden ir en línea.',
         'rebalance_cutoff_minutes' => 'Minutos antes de la práctica para dejar de mover alumnos',
-        'rebalance_cutoff_minutes_hint' => 'Hasta ese momento el sistema mueve alumnos y equilibra los pesos.',
+        'rebalance_cutoff_minutes_hint' => 'Hasta ese momento el sistema mueve alumnos, equilibra los pesos y ofrece lugares a la lista de espera; después, Recepción los pasa a mano.',
         'confirmation_minutes' => 'Minutos antes de la clase para preguntar al alumno si viene',
         'confirmation_minutes_hint' => 'Si no contesta, su reservación sigue vigente. Vacío: no se pregunta.',
         'online_presentation_capacity' => 'Alumnos por aula en presentación 1 a 1 en línea',

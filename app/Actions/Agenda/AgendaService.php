@@ -1908,14 +1908,15 @@ final class AgendaService
 
     /**
      * Se liberó un lugar a esa hora: a los alumnos de la lista de espera se les aparta un aula con lugar, en el orden en
-     * que reservaron, mientras la clase no termine. No queda reservado hasta que el alumno acepta (WaitlistOffers): se
+     * que reservaron, hasta los minutos de Mi Instituto antes de la clase (los del balanceo); después, Recepción lo pasa a
+     * mano (waitlistProposals). No queda reservado hasta que el alumno acepta (WaitlistOffers): se
      * le avisa por push, correo y en el sistema, y tiene los minutos de Mi Instituto para contestar.
      *
      * @return list<Booking> a los que se les ofreció el lugar
      */
     public function fillFromWaitlist(School $school, CarbonInterface $date, ScheduleSlot $slot, ?User $user): array
     {
-        if (! $this->isFuture($school, $date, $slot, duringClass: true)) {
+        if (! $this->beforeRebalanceCutoff($school, $date, $slot)) {
             return [];
         }
 
@@ -1967,14 +1968,18 @@ final class AgendaService
     public function waitlistProposals(School $school, CarbonInterface $date): Collection
     {
         return Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
-            ->active()->where('is_waitlist', true)->where('kind', BookingKind::Session)->with(['student', 'slot'])->orderBy('created_at')->get()
+            ->active()->where('is_waitlist', true)->whereIn('kind', [BookingKind::Session, BookingKind::Club])->with(['student', 'slot'])->orderBy('created_at')->get()
             ->filter(fn (Booking $booking) => $booking->slot && $this->waitlistCanBePlaced($school, $date, $booking))
-            ->unique('schedule_slot_id')->values();
+            ->unique(fn (Booking $booking) => $booking->schedule_slot_id.'|'.$booking->club_session_id)->values();
     }
 
-    /** ¿El de la lista de espera ya cabe en un aula (libre o abriéndole lugar con un movimiento)? */
+    /** ¿El de la lista de espera ya cabe en su club o en un aula (libre o abriéndole lugar con un movimiento)? */
     private function waitlistCanBePlaced(School $school, CarbonInterface $date, Booking $booking): bool
     {
+        if ($booking->kind->usesClub()) {
+            return $this->seatFromClubWaitlist(clone $booking);
+        }
+
         $state = $this->hourState($school, $date, $booking->slot, $booking->id);
         $item = $this->itemFor($school, $booking, $this->excludedTeacherIds($booking->student_id));
 

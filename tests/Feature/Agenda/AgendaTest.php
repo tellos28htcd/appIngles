@@ -1337,6 +1337,12 @@ class AgendaTest extends TestCase
         $this->artisan('agenda:rebalance')->assertSuccessful();
         $this->assertSame([true, true], [$booked['online'][1]->refresh()->hasPendingOffer(), $booked['online'][2]->refresh()->is_waitlist]);
 
+        // Ya cerca de la clase no se ofrece solo: Recepción lo ve en "Lugares liberados" (y no el del club lleno) y lo puede pasar a mano.
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 09:58', 'America/Mexico_City'));
+        $service->cancel($booked['online'][0], $this->reasons['notice'], null);
+        $this->assertTrue($booked['online'][2]->refresh()->is_waitlist);
+        $this->assertSame([$booked['online'][2]->id], $service->waitlistProposals($this->school, CarbonImmutable::parse(self::MONDAY))->modelKeys());
+
         // Se elimina el club: el que esperaba no pasa a una práctica.
         $clubs['online']->delete();
         $this->artisan('agenda:rebalance')->assertSuccessful();
@@ -1750,6 +1756,35 @@ class AgendaTest extends TestCase
         $this->assertSame([$seat->classroom_id, $seat->teacher_id], [$waiting->classroom_id, $waiting->teacher_id]);
     }
 
+    public function test_near_the_class_reception_seats_the_waitlist_by_hand(): void
+    {
+        $this->school->update(['books_without_classroom' => true, 'session_capacity' => 1, 'rebalance_cutoff_minutes' => 3]);
+        $service = app(AgendaService::class);
+        $this->actingAs($reception = $this->user(Role::RECEPTION));
+        $bookings = [];
+        foreach (['success', 'success', 'warning', 'warning'] as $toast) {
+            $this->receptionBooks($student = $this->student(), 10)->assertDispatched('toast', type: $toast);
+            $bookings[] = Booking::where('student_id', $student->id)->sole();
+        }
+        [$first, $second, $third, $fourth] = $bookings;
+
+        // 4 minutos antes todavía se ofrece solo.
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 09:56', 'America/Mexico_City'));
+        $service->cancel($first, $this->reasons['notice'], $reception);
+        $this->assertTrue($third->refresh()->hasPendingOffer());
+
+        // 3 minutos antes ya no: ni al cancelar ni en la revisión de cada minuto.
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 09:57', 'America/Mexico_City'));
+        $service->cancel($second, $this->reasons['notice'], $reception);
+        $this->artisan('agenda:rebalance')->assertSuccessful();
+        $this->assertTrue($fourth->refresh()->is_waitlist);
+
+        // Recepción lo ve en "Lugares liberados" y lo pasa a mano: queda reservado, sin tener que aceptar.
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertSee(__('agenda.proposals'))
+            ->call('promote', $fourth->id)->assertDispatched('toast', type: 'success');
+        $this->assertSame([false, false], [$fourth->refresh()->is_waitlist, $fourth->hasPendingOffer()]);
+    }
+
     public function test_when_a_seat_is_freed_the_waitlist_student_gets_an_offer_to_accept_or_decline(): void
     {
         Notification::fake();
@@ -1762,10 +1797,10 @@ class AgendaTest extends TestCase
         $maria = $this->student($this->user(Role::STUDENT));
         $jose = $this->student($this->user(Role::STUDENT));
 
-        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
-        $this->receptionBooks($luis, 9)->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($ana, 10)->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($luis, 10)->assertDispatched('toast', type: 'success');
         foreach ([$sofia, $pedro, $maria, $jose] as $waiting) {
-            $this->receptionBooks($waiting, 9)->assertDispatched('toast', type: 'warning');
+            $this->receptionBooks($waiting, 10)->assertDispatched('toast', type: 'warning');
         }
         $offerOf = fn (Student $student) => Booking::where('student_id', $student->id)->latest('id')->first();
 
@@ -1839,14 +1874,10 @@ class AgendaTest extends TestCase
 
         // Ya terminada la clase, a nadie se le ofrece el lugar.
         $this->actingAs($reception);
-        $late = $this->student();
-        $this->receptionBooks($late, 10)->assertDispatched('toast', type: 'success');
-        $waiting = $this->student();
-        $this->receptionBooks($this->student(), 10)->assertDispatched('toast', type: 'success');
-        $this->receptionBooks($waiting, 10)->assertDispatched('toast', type: 'warning');
+        $this->receptionBooks($waiting = $this->student(), 10)->assertDispatched('toast', type: 'warning');
         $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 11:05', 'America/Mexico_City'));
-        app(AgendaService::class)->cancel(Booking::where('student_id', $late->id)->sole(), $this->reasons['no_show'], null);
-        $this->assertTrue(Booking::where('student_id', $waiting->id)->sole()->is_waitlist);
+        app(AgendaService::class)->cancel($offerOf($sofia), $this->reasons['no_show'], null);
+        $this->assertTrue($offerOf($waiting)->is_waitlist);
     }
 
     public function test_reception_changes_the_activity_of_a_booking_when_there_is_room(): void
