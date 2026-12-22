@@ -1145,6 +1145,36 @@ class AgendaTest extends TestCase
         $this->assertCount(2, app(AgendaService::class)->roomChoices($booking));
     }
 
+    public function test_only_two_students_with_the_mentoring_activity_share_a_room(): void
+    {
+        $this->weights();
+        $this->school->update(['session_capacity' => 5, 'mentoring_capacity' => 2, 'books_without_classroom' => true]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        // Dulce lleva más carga, pero Melissa ya tiene dos con la actividad M.
+        $this->seat($this->student(), $melissa, 3)->update(['status' => BookingStatus::Attended]);
+        $this->seat($this->student(), $melissa, 3)->update(['status' => BookingStatus::Attended]);
+        foreach ([4, 6, 7] as $activity) {
+            $this->seat($this->student(), $dulce, $activity)->update(['status' => BookingStatus::Attended]);
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+
+        $ana = $this->studentAt(3);
+        $this->receptionBooks($ana, 9)->assertDispatched('toast', type: 'success');
+        $booking = Booking::where('student_id', $ana->id)->sole();
+        $this->assertSame([3, $dulce->id], [$booking->activity_number, $booking->teacher_id]);
+        // Tampoco se puede pasar a mano al aula de Melissa.
+        $this->assertSame([$this->rooms[1]->id], array_keys(app(AgendaService::class)->roomChoices($booking)));
+
+        // Con las dos aulas en su máximo, el siguiente de M queda en lista de espera aunque haya lugares.
+        $this->receptionBooks($this->studentAt(3), 9)->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($last = $this->studentAt(3), 9);
+        $this->assertTrue(Booking::where('student_id', $last->id)->sole()->is_waitlist);
+
+        // El máximo es el de Mi Instituto.
+        $this->school->update(['mentoring_capacity' => 3]);
+        $this->assertCount(2, app(AgendaService::class)->roomChoices($booking));
+    }
+
     /** Alumno que lleva calificadas las actividades anteriores de la primera lección. */
     private function studentAt(int $activity): Student
     {

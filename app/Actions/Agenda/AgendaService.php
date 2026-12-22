@@ -361,14 +361,16 @@ final class AgendaService
                 'hybrid_capacity' => $this->hybridCapacity($school), 'hybrid_max_online' => (int) ($school->hybrid_max_online ?? RoomBalancer::HYBRID_MAX_ONLINE),
                 // Sin presenciales, el aula es una sesión en línea: su cupo en línea de Mi Instituto.
                 'online_capacity' => (int) $school->online_capacity,
-                'pronunciation_capacity' => $school->pronunciation_capacity, 'group_limit' => $school->hybrid_rooms_per_hour];
+                'pronunciation_capacity' => $school->pronunciation_capacity, 'group_limit' => $school->hybrid_rooms_per_hour,
+                'mentoring_capacity' => BookingKind::Mentoring->roomCapacity($school, ClubModality::InPerson)];
         }
 
         // Aulas virtuales: solo las que tienen un teacher programado en esa aula en la disponibilidad; él la atiende.
         foreach ($this->practiceVirtualRooms($school, $date, $slot, $all) as $room) {
             $rooms['v'.$room->id] = ['group' => 'virtual', 'capacity' => $this->virtualCapacity($school, $room), 'teacher_id' => $all->firstWhere('classroom_id', $room->id)?->teacher_id,
                 'cell_id' => null, 'classroom_id' => $room->id, 'label' => __('agenda.virtual_classroom', ['name' => $room->name]),
-                'pronunciation_capacity' => $school->pronunciation_capacity, 'group_limit' => $school->virtual_rooms_per_hour];
+                'pronunciation_capacity' => $school->pronunciation_capacity, 'group_limit' => $school->virtual_rooms_per_hour,
+                'mentoring_capacity' => BookingKind::Mentoring->roomCapacity($school, ClubModality::Online)];
         }
 
         $excluded = DB::table('student_excluded_teachers')->whereIn('student_id', $bookings->pluck('student_id')->unique()->all())->get()
@@ -388,7 +390,7 @@ final class AgendaService
      * si se puede mover y si el aula queda solo para ella (presentación 1 a 1).
      *
      * @param  list<int>  $excluded
-     * @return array{room: ?string, weight: int, pronunciation: bool, online: bool, movable: bool, excluded: list<int>, only: ?string, only_capacity: ?int}
+     * @return array{room: ?string, weight: int, pronunciation: bool, mentoring: bool, online: bool, movable: bool, excluded: list<int>, only: ?string, only_capacity: ?int}
      */
     private function itemFor(School $school, Booking $booking, array $excluded): array
     {
@@ -399,6 +401,8 @@ final class AgendaService
             'room' => null,
             'weight' => ! $booking->kind->isPractice() ? 0 : ($catalog['configured'] ? (int) $weight : 1),
             'pronunciation' => $booking->kind->isPractice() && in_array((int) $booking->activity_number, Activity::PRONUNCIATION_NUMBERS, true),
+            // Actividad M de la ruta (la mentoría especial tiene su aula, con 'only').
+            'mentoring' => $booking->kind->isPractice() && (int) $booking->activity_number === Activity::MENTORING_NUMBER,
             // Mentoría especial, entrega de material y presentación 1 a 1: el aula queda solo para ese tipo, hasta su cupo
             // (Mi Instituto; la presentación presencial, siempre 1).
             'only' => $booking->kind->ownsRoom() || $booking->kind->isExclusive() ? $booking->kind->value : null,

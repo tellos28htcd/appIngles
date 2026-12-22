@@ -45,7 +45,7 @@ menciona uno de estos valores como fijo, manda Mi Instituto:
 | Minutos antes de la práctica para dejar de mover alumnos (`rebalance_cutoff_minutes`) | 3 | Rebalanceo y abrir lugar (0 a 60). |
 | Mentorías especiales por semana (`mentoring_per_week`) | 3 | Por alumno, de lunes a domingo. |
 | Mentorías y entregas de material a la misma hora (`special_per_slot`) | 2 | En todo el instituto, de cada tipo. |
-| Alumnos por aula en mentoría especial, presencial / en línea (`mentoring_capacity`, `online_mentoring_capacity`) | 2 / 2 | El aula queda solo para mentoría. |
+| Alumnos por aula en mentoría especial, presencial / en línea (`mentoring_capacity`, `online_mentoring_capacity`) | 2 / 2 | Mentoría especial: el aula queda solo para mentoría. Actividad **M** de la ruta (número 3, 22-dic-2026): también a lo más esos alumnos por aula (física / virtual); los demás lugares son para otras actividades. |
 | Alumnos por aula en presentación 1 a 1 en línea (`online_presentation_capacity`) | 1 | La presencial es siempre de 1. |
 | Presentaciones por club, presencial / en línea (`club_presentation_capacity`, `online_club_presentation_capacity`) | 1 / 1 | Alumnos que presentan en un mismo club. |
 | Aulas físicas en línea por hora (`hybrid_rooms_per_hour`, 21-dic-2026) | 2 | Aulas físicas que pueden tener alumnos en línea a la misma hora (práctica, mentoría y presentación 1 a 1; no clubs). Vacío: sin máximo. |

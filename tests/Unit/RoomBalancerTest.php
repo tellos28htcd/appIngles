@@ -78,6 +78,23 @@ class RoomBalancerTest extends TestCase
         $this->assertSame(0, RoomBalancer::excess($rooms, $items));
     }
 
+    public function test_a_third_mentoring_student_swaps_with_another_room(): void
+    {
+        // Caso real: aula 2 híbrida llena (1P en línea, WP y SP), aula 5 con 5 presenciales y tres con la actividad M.
+        $rooms = ['2' => [...$this->room(2), 'pronunciation_capacity' => 2, 'mentoring_capacity' => 2], '5' => [...$this->room(5), 'pronunciation_capacity' => 2, 'mentoring_capacity' => 2]];
+        $pronunciation = fn (string $room, int $weight, bool $online = false) => [...$this->item($room, $weight, online: $online), 'pronunciation' => true];
+        $mentoring = [...$this->item('5', 10), 'mentoring' => true];
+        $items = [1 => $pronunciation('2', 7, true), 2 => $this->item('2', 11), 3 => $pronunciation('2', 18),
+            4 => $pronunciation('5', 18), 5 => $mentoring, 6 => $mentoring, 7 => $mentoring, 8 => $pronunciation('5', 7)];
+
+        $this->assertSame(1, RoomBalancer::excess($rooms, $items));
+        foreach (RoomBalancer::rebalance($rooms, $items) as $id => $room) {
+            $items[$id]['room'] = (string) $room;
+        }
+        $this->assertSame(0, RoomBalancer::excess($rooms, $items));
+        $this->assertCount(3, RoomBalancer::itemsIn($items, '2'));
+    }
+
     public function test_moving_the_in_person_student_turns_the_hybrid_room_into_an_online_one_with_a_seat(): void
     {
         // Aula a: 4 presenciales; aula b: 2 en línea y 1 presencial. Solo en línea caben 3.

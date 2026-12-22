@@ -9,9 +9,9 @@ namespace App\Support;
  * Trabaja con arreglos simples (no consulta la base):
  * - Aula: ['group' => 'physical'|'virtual', 'capacity' => int, 'teacher_id' => ?int], y opcionales 'hybrid_capacity',
  *   'hybrid_max_online' (Mi Instituto; sin ellos, HYBRID_CAPACITY y HYBRID_MAX_ONLINE), 'online_capacity',
- *   'pronunciation_capacity' y 'group_limit' (null = sin máximo).
+ *   'pronunciation_capacity', 'mentoring_capacity' y 'group_limit' (null = sin máximo).
  * - Alumno (reservación): ['room' => ?string, 'weight' => int, 'online' => bool,
- *   'movable' => bool, 'excluded' => list<int>] y opcional 'pronunciation' => bool.
+ *   'movable' => bool, 'excluded' => list<int>] y opcionales 'pronunciation' => bool y 'mentoring' => bool (actividad M).
  *
  * Reglas de un aula:
  * - Física híbrida (presenciales y en línea): hasta su cupo híbrido (sin pasar su cupo) y a lo más los de línea que permite.
@@ -21,7 +21,8 @@ namespace App\Support;
  * - Un aula virtual vacía está "cerrada": se abre solo cuando el alumno ya no cabe en las físicas ni en una virtual
  *   abierta (con alumnos). Ya abierta, entra al balanceo como las demás.
  * - Nunca con un teacher que el alumno excluyó en su expediente.
- * - Máximos de Mi Instituto (excess): alumnos con pronunciación en un aula ('pronunciation_capacity') y aulas de cada grupo
+ * - Máximos de Mi Instituto (excess): alumnos con pronunciación ('pronunciation_capacity') y con la actividad Mentoría
+ *   ('mentoring_capacity') en un aula, y aulas de cada grupo
  *   con alumnos en línea a la misma hora ('group_limit'). Si una hora ya los pasaba, ningún movimiento la empeora y el
  *   balanceo la corrige primero.
  * - Con un alumno 'exclusive', nadie más.
@@ -86,7 +87,7 @@ final class RoomBalancer
     }
 
     /**
-     * Cuánto pasa la hora de los máximos de Mi Instituto: alumnos con pronunciación de más en un aula y aulas de más con
+     * Cuánto pasa la hora de los máximos de Mi Instituto: alumnos con pronunciación o mentoría de más en un aula y aulas de más con
      * alumnos en línea (físicas y virtuales, cada grupo con el suyo). 0 = dentro de los máximos.
      *
      * @param  array<string, array<string, mixed>>  $rooms
@@ -94,7 +95,7 @@ final class RoomBalancer
      */
     public static function excess(array $rooms, array $items): int
     {
-        $pronunciation = [];
+        $counts = ['pronunciation' => [], 'mentoring' => []];
         $online = [];
 
         foreach ($items as $item) {
@@ -103,8 +104,10 @@ final class RoomBalancer
             if ($key === null || ! isset($rooms[$key])) {
                 continue;
             }
-            if ($item['pronunciation'] ?? false) {
-                $pronunciation[$key] = ($pronunciation[$key] ?? 0) + 1;
+            foreach (array_keys($counts) as $type) {
+                if ($item[$type] ?? false) {
+                    $counts[$type][$key] = ($counts[$type][$key] ?? 0) + 1;
+                }
             }
             if ($item['online'] || $rooms[$key]['group'] === 'virtual') {
                 $online[$rooms[$key]['group']][$key] = true;
@@ -113,8 +116,10 @@ final class RoomBalancer
 
         $excess = 0;
 
-        foreach ($pronunciation as $key => $count) {
-            $excess += max(0, $count - ($rooms[$key]['pronunciation_capacity'] ?? $count));
+        foreach ($counts as $type => $byRoom) {
+            foreach ($byRoom as $key => $count) {
+                $excess += max(0, $count - ($rooms[$key][$type.'_capacity'] ?? $count));
+            }
         }
         foreach ($online as $used) {
             $excess += max(0, count($used) - ($rooms[array_key_first($used)]['group_limit'] ?? count($used)));
