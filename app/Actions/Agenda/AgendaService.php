@@ -362,7 +362,7 @@ final class AgendaService
                 // Sin presenciales, el aula es una sesión en línea: su cupo en línea de Mi Instituto.
                 'online_capacity' => (int) $school->online_capacity,
                 'pronunciation_capacity' => $school->pronunciation_capacity, 'group_limit' => $school->hybrid_rooms_per_hour,
-                'mentoring_capacity' => BookingKind::Mentoring->roomCapacity($school, ClubModality::InPerson)];
+                'mentoring_capacity' => $school->mentoring_activity_capacity];
         }
 
         // Aulas virtuales: solo las que tienen un teacher programado en esa aula en la disponibilidad; él la atiende.
@@ -370,7 +370,7 @@ final class AgendaService
             $rooms['v'.$room->id] = ['group' => 'virtual', 'capacity' => $this->virtualCapacity($school, $room), 'teacher_id' => $all->firstWhere('classroom_id', $room->id)?->teacher_id,
                 'cell_id' => null, 'classroom_id' => $room->id, 'label' => __('agenda.virtual_classroom', ['name' => $room->name]),
                 'pronunciation_capacity' => $school->pronunciation_capacity, 'group_limit' => $school->virtual_rooms_per_hour,
-                'mentoring_capacity' => BookingKind::Mentoring->roomCapacity($school, ClubModality::Online)];
+                'mentoring_capacity' => $school->mentoring_activity_capacity];
         }
 
         $excluded = DB::table('student_excluded_teachers')->whereIn('student_id', $bookings->pluck('student_id')->unique()->all())->get()

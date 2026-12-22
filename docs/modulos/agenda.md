@@ -45,12 +45,13 @@ menciona uno de estos valores como fijo, manda Mi Instituto:
 | Minutos antes de la práctica para dejar de mover alumnos (`rebalance_cutoff_minutes`) | 3 | Rebalanceo y abrir lugar (0 a 60). |
 | Mentorías especiales por semana (`mentoring_per_week`) | 3 | Por alumno, de lunes a domingo. |
 | Mentorías y entregas de material a la misma hora (`special_per_slot`) | 2 | En todo el instituto, de cada tipo. |
-| Alumnos por aula en mentoría especial, presencial / en línea (`mentoring_capacity`, `online_mentoring_capacity`) | 2 / 2 | Mentoría especial: el aula queda solo para mentoría. Actividad **M** de la ruta (número 3, 22-dic-2026): también a lo más esos alumnos por aula (física / virtual); los demás lugares son para otras actividades. |
+| Alumnos por aula en mentoría especial, presencial / en línea (`mentoring_capacity`, `online_mentoring_capacity`) | 2 / 2 | El aula queda solo para mentoría. |
 | Alumnos por aula en presentación 1 a 1 en línea (`online_presentation_capacity`) | 1 | La presencial es siempre de 1. |
 | Presentaciones por club, presencial / en línea (`club_presentation_capacity`, `online_club_presentation_capacity`) | 1 / 1 | Alumnos que presentan en un mismo club. |
 | Aulas físicas en línea por hora (`hybrid_rooms_per_hour`, 21-dic-2026) | 2 | Aulas físicas que pueden tener alumnos en línea a la misma hora (práctica, mentoría y presentación 1 a 1; no clubs). Vacío: sin máximo. |
 | Aulas home office en línea por hora (`virtual_rooms_per_hour`, 21-dic-2026) | 1 | Aulas virtuales en uso a la misma hora, solo con teacher en el panel (no clubs). Vacío: sin máximo. |
 | Alumnos por aula en pronunciación (`pronunciation_capacity`, 21-dic-2026) | 2 | Actividades 1P, 2P y SP (números 2, 5 y 7) juntas; los demás lugares son para otras actividades. Vacío: sin máximo. |
+| Mentoría Actividad A3 (`mentoring_activity_capacity`, 22-dic-2026) | 2 | Alumnos por aula (física o virtual) con la actividad A3 (M, número 3) de la ruta; los demás lugares son para otras actividades. No es la mentoría especial. Vacío: sin máximo. |
 | Días posteriores en que puede agendar el alumno (`booking_days_ahead`, 21-dic-2026) | 1 | Días naturales; aplica a "Día anterior" (desde mañana) y a "A cualquier hora" (desde hoy). Recepción no tiene este límite. Máximo 14. |
 | Días de solicitud de ausencia (`absence_max_days`, 21-dic-2026) | 60 | Por alumno en cada ciclo del programa (expediente e impresión). |
 | La presentación 1 a 1 presencial / en línea cuenta para el máximo de horas (`presentation_counts_as_practice`, `online_presentation_counts_as_practice`) | Sí / Sí | Máximo de horas por día del alumno. |

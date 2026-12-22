@@ -15,7 +15,7 @@ class Activity extends Model
     /** Número de las actividades de pronunciación: 1P, 2P y SP (Mi Instituto limita cuántas hay en un aula). */
     public const PRONUNCIATION_NUMBERS = [2, 5, 7];
 
-    /** Número de la actividad Mentoría (M) de la ruta: usa el máximo de mentorías por aula de Mi Instituto. */
+    /** Número de la actividad Mentoría (M) de la ruta: Mi Instituto limita cuántas hay en un aula. */
     public const MENTORING_NUMBER = 3;
 
     use Auditable, BelongsToSchool;

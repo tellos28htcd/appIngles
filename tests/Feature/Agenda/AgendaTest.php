@@ -1148,7 +1148,7 @@ class AgendaTest extends TestCase
     public function test_only_two_students_with_the_mentoring_activity_share_a_room(): void
     {
         $this->weights();
-        $this->school->update(['session_capacity' => 5, 'mentoring_capacity' => 2, 'books_without_classroom' => true]);
+        $this->school->update(['session_capacity' => 5, 'mentoring_activity_capacity' => 2, 'mentoring_capacity' => 5, 'books_without_classroom' => true]);
         [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
         // Dulce lleva más carga, pero Melissa ya tiene dos con la actividad M.
         $this->seat($this->student(), $melissa, 3)->update(['status' => BookingStatus::Attended]);
@@ -1170,8 +1170,8 @@ class AgendaTest extends TestCase
         $this->receptionBooks($last = $this->studentAt(3), 9);
         $this->assertTrue(Booking::where('student_id', $last->id)->sole()->is_waitlist);
 
-        // El máximo es el de Mi Instituto.
-        $this->school->update(['mentoring_capacity' => 3]);
+        // El máximo es el de "Mentoría Actividad A3" de Mi Instituto, no el de la mentoría especial.
+        $this->school->update(['mentoring_activity_capacity' => 3]);
         $this->assertCount(2, app(AgendaService::class)->roomChoices($booking));
     }
 

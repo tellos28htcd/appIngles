@@ -130,6 +130,9 @@ class SchoolForm extends Form
     /** Alumnos con 1P, 2P o SP en una misma aula (vacío = sin máximo). */
     public ?int $pronunciation_capacity = 2;
 
+    /** Alumnos con la actividad A3 (Mentoría) en una misma aula (vacío = sin máximo). */
+    public ?int $mentoring_activity_capacity = 2;
+
     /** Hasta cuántos días después de hoy reserva el alumno. */
     public ?int $booking_days_ahead = 1;
 

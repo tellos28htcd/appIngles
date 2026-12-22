@@ -32,7 +32,7 @@ use Illuminate\Support\Str;
     'course_end_from', 'self_booking', 'max_sessions_scope', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'material_counts_as_practice', 'online_club_capacity', 'failed_activity_policy', 'club_min_lesson_number', 'access_expiry_days', 'waitlist_offer_minutes',
     'mentoring_per_week', 'special_per_slot', 'online_mentoring_capacity', 'online_capacity', 'hybrid_capacity', 'hybrid_max_online',
     'rebalance_cutoff_minutes', 'confirmation_minutes', 'online_presentation_capacity', 'club_presentation_capacity', 'online_club_presentation_capacity',
-    'hybrid_rooms_per_hour', 'virtual_rooms_per_hour', 'pronunciation_capacity', 'booking_days_ahead', 'absence_max_days',
+    'hybrid_rooms_per_hour', 'virtual_rooms_per_hour', 'pronunciation_capacity', 'mentoring_activity_capacity', 'booking_days_ahead', 'absence_max_days',
     'presentation_counts_as_practice', 'online_presentation_counts_as_practice', 'club_presentation_counts_as_club', 'online_club_presentation_counts_as_club',
     'status',
 ])]
@@ -51,6 +51,7 @@ class School extends Model
         'hybrid_rooms_per_hour' => [0, 99],
         'virtual_rooms_per_hour' => [0, 99],
         'pronunciation_capacity' => [1, 99],
+        'mentoring_activity_capacity' => [1, 99],
         'booking_days_ahead' => [1, 14],
         'rebalance_cutoff_minutes' => [0, 60],
         'confirmation_minutes' => [10, 180],
@@ -71,11 +72,11 @@ class School extends Model
     ];
 
     /** Reglas que se pueden dejar vacías: la capacidad del aula, no preguntar la asistencia o sin máximo. */
-    public const OPTIONAL_AGENDA_RULES = ['online_capacity', 'confirmation_minutes', 'hybrid_rooms_per_hour', 'virtual_rooms_per_hour', 'pronunciation_capacity'];
+    public const OPTIONAL_AGENDA_RULES = ['online_capacity', 'confirmation_minutes', 'hybrid_rooms_per_hour', 'virtual_rooms_per_hour', 'pronunciation_capacity', 'mentoring_activity_capacity'];
 
     /** Valores iniciales de Mi Instituto (los mismos de la base), para una escuela recién creada sin recargar. */
     protected $attributes = [
-        'hybrid_rooms_per_hour' => 2, 'virtual_rooms_per_hour' => 1, 'pronunciation_capacity' => 2, 'booking_days_ahead' => 1, 'absence_max_days' => 60,
+        'hybrid_rooms_per_hour' => 2, 'virtual_rooms_per_hour' => 1, 'pronunciation_capacity' => 2, 'mentoring_activity_capacity' => 2, 'booking_days_ahead' => 1, 'absence_max_days' => 60,
         'presentation_counts_as_practice' => true, 'online_presentation_counts_as_practice' => true,
         'club_presentation_counts_as_club' => true, 'online_club_presentation_counts_as_club' => true,
     ];
@@ -117,6 +118,7 @@ class School extends Model
             'hybrid_rooms_per_hour' => 'integer',
             'virtual_rooms_per_hour' => 'integer',
             'pronunciation_capacity' => 'integer',
+            'mentoring_activity_capacity' => 'integer',
             'booking_days_ahead' => 'integer',
             'absence_max_days' => 'integer',
             ...array_fill_keys(self::AGENDA_FLAGS, 'boolean'),
