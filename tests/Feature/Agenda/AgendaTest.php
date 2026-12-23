@@ -72,6 +72,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use NotificationChannels\WebPush\WebPushChannel;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AgendaTest extends TestCase
@@ -2694,6 +2695,51 @@ class AgendaTest extends TestCase
         $this->assertSame([$this->slots[9]->id, 1], [$late->refresh()->schedule_slot_id, $late->activity_number]);
         $this->assertSame(2, $ten->refresh()->activity_number);
         $this->assertSame('activity_reordered', $ten->events()->pluck('event')->last());
+    }
+
+    /** Caso de Recepción: reservó 10 y 11 y pide pasar la de las 10 a las 12; la actividad de las 10 no puede quedar después de la de las 11. */
+    #[DataProvider('hourMoves')]
+    public function test_moving_the_first_of_two_hours_after_the_second_keeps_the_activities_in_order(string $case, string $first, string $second): void
+    {
+        $this->school->update(['books_without_classroom' => true]);
+        foreach ([11, 12] as $hour) {
+            $this->slots[$hour] = ScheduleSlot::create(['school_id' => $this->school->id, 'shift_id' => $this->slots[9]->shift_id, 'number' => $hour - 8,
+                'starts_at' => "$hour:00:00", 'ends_at' => ($hour + 1).':00:00', 'is_active' => true]);
+            foreach (Teacher::whereIn('short_name', ['MELISSA', 'DULCE'])->orderByDesc('short_name')->get() as $index => $teacher) {
+                TeacherAvailability::create(['school_id' => $this->school->id, 'teacher_id' => $teacher->id, 'date' => self::MONDAY,
+                    'schedule_slot_id' => $this->slots[$hour]->id, 'classroom_id' => $this->rooms[$index]->id, 'is_absent' => false]);
+            }
+        }
+        $this->actingAs($this->user(Role::RECEPTION));
+        $student = $this->studentAt(2);
+        $this->receptionBooks($student, 10, modality: $first)->assertDispatched('toast', type: 'success');
+        $this->receptionBooks($student, 11, modality: $second)->assertDispatched('toast', type: 'success');
+        $this->assertSame([10 => 2, 11 => 3], $this->activitiesByHour($student));
+
+        // Las 12 llenas: queda en lista de espera y la de las 11 toma igual la actividad pendiente.
+        if ($case === 'full') {
+            $this->school->update(['session_capacity' => 1]);
+            $this->receptionBooks($this->student(), 12);
+            $this->receptionBooks($this->student(), 12);
+        }
+        // La de las 10 ya empezó.
+        $case === 'started' && $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 10:05', 'America/Mexico_City'));
+
+        $booking = Booking::where('student_id', $student->id)->where('schedule_slot_id', $this->slots[10]->id)->sole();
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('editBooking', $booking->id)->set('editSlotId', $this->slots[12]->id)
+            // También si además vuelve a elegir la actividad en la ventana.
+            ->set('editActivity', $case === 'option' ? $this->slots[12]->id.'|session|in_person|' : '')
+            ->call('saveChange')->assertDispatched('toast', type: 'success');
+
+        $this->assertSame([11 => 2, 12 => 3], $this->activitiesByHour($student));
+        $this->assertSame($case === 'full', $booking->refresh()->is_waitlist);
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function hourMoves(): array
+    {
+        return ['in person' => ['plain', 'in_person', 'in_person'], 'online' => ['plain', 'online', 'online'], 'mixed' => ['plain', 'in_person', 'online'],
+            'choosing the option again' => ['option', 'in_person', 'in_person'], 'full hour' => ['full', 'in_person', 'in_person'], 'already started' => ['started', 'in_person', 'in_person']];
     }
 
     /** Las prácticas reservadas del alumno: hora => actividad. @return array<int, int> */
