@@ -42,3 +42,8 @@ schedule_slot_id, repeats, user_id; único escuela+fecha+hora), `teacher_availab
 
 ## Permisos
 Ven y editan: Coordinador académico y Administrador del instituto.
+
+## Horas reservadas del histórico (29-dic-2026)
+Los renglones "RESERVADO PARA ACTIVIDAD" del Excel de la agenda (`coordinator_sessions.is_history`) salen en "Actividades de
+teachers sin alumnos" del mes, con su observación (`note`). La actividad se reconoce por la observación (Planeación de club, Junta
+academica…); lo demás es "Reservado para actividad". No salen en la Agenda, no ocupan la hora del teacher ni cuentan en HA/HP.

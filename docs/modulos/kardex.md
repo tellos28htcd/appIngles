@@ -76,3 +76,7 @@ aislamiento (`tests/Feature/Kardex/KardexGradesTest.php`).
 ## Pendiente
 Kardex del alumno visto por el personal (desde el expediente), reportes de calificaciones y alertas de bajo
 rendimiento (RN-07).
+
+## La misma actividad varias veces (29-dic-2026)
+El histórico importado conserva todas las veces que se calificó una actividad (el alumno no la terminó y la volvió a reservar):
+`kardex_entries.attempt` 1, 2, 3… (único alumno + lección + actividad + intento). El avance cuenta la actividad una sola vez.

@@ -247,3 +247,19 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
   máximos por día de Mi Instituto; no aplica el límite por asistencia ni el nivel o la lección mínima del club.
 - Se califica en cualquier fecha, solo la actividad elegida, desde el botón "Calificaciones" de la Agenda. No recorre otras clases
   pasadas; las próximas se recorren solo si llevaban algo ya calificado. Si fue un error, se cancela y se captura otra vez.
+
+## Histórico importado del Excel (29-dic-2026)
+`php artisan agenda:import-history archivo.xlsx --school=026 --cutoff="AAAA-MM-DD HH:MM" [--names=nombres.json] [--report=avisos.csv] [--dry-run]`
+(`App\Actions\History\ImportAgendaHistory`). Lee la hoja "historia". **Solo agrega**: no cambia ni borra lo que ya está en el
+sistema, no avisa a nadie y se puede volver a correr (cada renglón lleva `import_ref`; solo entran los que falten).
+- **Alumno por nombre** (sin acentos). Si no existe, se da de alta con la matrícula que sigue. `nombres.json` (fuera del
+  repositorio): `aliases` (mal escritos => el del sistema), `ignore` (no son alumnos) y `withdrawn` (alta como baja).
+- **Asistencia**: 1 asistió; 2 cancelada ("Aviso para cancelar"); 0 cancelada ("No se presentó"). Desde `--cutoff`, el 1 entra
+  como Reservada; si el alumno ya tenía clase en el sistema a esa hora, no se duplica. En las pasadas sí entra, como adicional.
+- **Tipo**: P/O práctica (en línea con O o si lo dice la observación), C12/S12… club (`bookings.club_code`, sin club programado; en
+  qué actividad iba queda en la observación), E presentación, SM mentoría especial, M entrega de material.
+- **Observación** en `bookings.history_note`: se ve en el listado del día (solo el personal). Ahí queda también la calificación de
+  una clase cancelada, que no pasa al Kardex.
+- **Teachers** que no existen: alta como baja, sin acceso; solo nombre y, en la CURP, las 4 primeras letras.
+- "RESERVADO PARA ACTIVIDAD" va a Horas Coordinador (ver horas-coordinador.md).
+- El listado del día se ve aunque la semana no esté armada en Disponibilidad.

@@ -92,7 +92,7 @@ class AttendanceConfirmations
         $now = CarbonImmutable::now($timezone);
         $lead = (int) $school->confirmation_minutes;
         $today = fn (): Builder => Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $now->toDateString())
-            ->active()->where('is_waitlist', false)->whereNull('offer_expires_at');
+            ->active()->where('is_waitlist', false)->where('is_history', false)->whereNull('offer_expires_at');
 
         // Solo alumnos con usuario: los demás no tienen dónde contestar y su clase sigue vigente.
         $studentIds = $today()->where('status', BookingStatus::Booked)->whereNull('confirmation_requested_at')

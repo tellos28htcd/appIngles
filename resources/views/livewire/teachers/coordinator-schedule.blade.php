@@ -212,7 +212,12 @@
                             <tr wire:key="teacher-activity-{{ $activitySession->id }}" class="border-t border-line even:bg-row-alt">
                                 <td class="whitespace-nowrap px-3 py-1.5 font-semibold first-letter:uppercase">{{ $activitySession->date->translatedFormat('D j M') }} · <span class="tabular-nums">{{ $activitySession->slot?->range() }}</span></td>
                                 <td class="whitespace-nowrap px-3 py-1.5 font-bold">{{ $activitySession->teacher?->panelName() ?? '—' }}</td>
-                                <td class="px-3 py-1.5">{{ $activitySession->activity?->name }}</td>
+                                <td class="px-3 py-1.5">
+                                    {{ $activitySession->activity?->name }}
+                                    @if ($activitySession->note)
+                                        <span class="text-ink-500">· {{ $activitySession->note }}</span>
+                                    @endif
+                                </td>
                                 <td class="whitespace-nowrap px-3 py-1.5 text-ink-500">{{ $activitySession->user?->name ?? '—' }}</td>
                                 <td class="whitespace-nowrap px-3 py-1.5 text-right">
                                     @if ($canAssignTeacherActivity)

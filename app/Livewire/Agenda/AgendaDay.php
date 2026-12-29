@@ -870,13 +870,16 @@ class AgendaDay extends Component
         $agenda = app(AgendaService::class);
         $weights = $bookings->mapWithKeys(fn (Booking $booking) => [$booking->id => $agenda->weightOf($school, $booking)]);
         $placed = $bookings->filter(fn (Booking $booking) => $booking->kind->usesPracticeRoom() && ! $booking->is_waitlist && $booking->status->isActive());
-        $roomKey = fn (Booking $booking) => $booking->teacher_availability_id !== null ? 'c'.$booking->teacher_availability_id : 'v'.$booking->classroom_id;
+        // Histórico importado: sin celda del panel, un grupo por teacher y aula.
+        $isImported = fn (Booking $booking) => $booking->teacher_availability_id === null && $booking->import_ref !== null;
+        $roomKey = fn (Booking $booking) => $isImported($booking) ? 'h'.$booking->teacher_id.'|'.$booking->classroom_id
+            : ($booking->teacher_availability_id !== null ? 'c'.$booking->teacher_availability_id : 'v'.$booking->classroom_id);
         $hybrid = $placed->filter(fn (Booking $booking) => $booking->teacher_availability_id !== null && $booking->modality === ClubModality::Online)
             ->map(fn (Booking $booking) => $booking->teacher_availability_id)->unique()->values()->all();
         $loads = $placed->groupBy('schedule_slot_id')->map(fn (Collection $items) => $items->groupBy($roomKey)
             ->map(fn (Collection $room) => [
                 'room' => (string) $room->first()->classroom?->name,
-                'virtual' => $room->first()->teacher_availability_id === null,
+                'virtual' => $isImported($room->first()) ? (bool) $room->first()->classroom?->is_virtual : $room->first()->teacher_availability_id === null,
                 'hybrid' => in_array($room->first()->teacher_availability_id, $hybrid, true),
                 'teacher' => $room->first()->teacher?->panelName() ?? '—',
                 'teacher_id' => $room->first()->teacher_id,
@@ -892,7 +895,7 @@ class AgendaDay extends Component
         // Teachers disponibles a esa hora que aún no tienen alumnos (salen en amarillo).
         $roomCells = $agenda->dayRoomCells($school, CarbonImmutable::parse($this->date));
         // Teachers sin alumnos a los que ya se les asignó una actividad (Planeación de club, Junta academica…): siguen en el encabezado con su actividad.
-        $assigned = CoordinatorSession::query()->whereDate('date', $this->date)->whereNotNull('teacher_id')
+        $assigned = CoordinatorSession::query()->scheduled()->whereDate('date', $this->date)->whereNotNull('teacher_id')
             ->whereHas('activity', fn ($query) => $query->where('is_teacher_activity', true))->with(['activity', 'teacher'])->get()
             ->groupBy('schedule_slot_id');
         $rooms = TeacherAvailability::query()->whereDate('date', $this->date)->whereNotNull('coordinator_session_id')->with('classroom')->get()
@@ -1069,7 +1072,7 @@ class AgendaDay extends Component
         $coordinators = Teacher::query()->whereHas('user.role', fn ($role) => $role->where('slug', Role::ACADEMIC_COORDINATOR))->get()
             ->map(fn (Teacher $teacher) => $teacher->panelName())->implode(', ');
 
-        return CoordinatorSession::query()->whereBetween('date', [$from, $to])->with(['activity', 'teacher', 'slot'])->get()
+        return CoordinatorSession::query()->scheduled()->whereBetween('date', [$from, $to])->with(['activity', 'teacher', 'slot'])->get()
             ->sortBy(fn (CoordinatorSession $session) => $session->activity?->sort_order.'|'.$session->teacher?->panel_number)
             ->groupBy(fn (CoordinatorSession $session) => $session->date->toDateString().'|'.$session->schedule_slot_id)
             ->map(fn ($sessions) => $sessions->map(function (CoordinatorSession $session) use ($clubs, $coordinators): array {

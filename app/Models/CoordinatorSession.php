@@ -5,11 +5,12 @@ namespace App\Models;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToSchool;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** Hora programada del coordinador: actividad, fecha y hora (con teacher solo si la actividad ocupa su hora). */
-#[Fillable(['school_id', 'coordinator_activity_id', 'teacher_id', 'date', 'schedule_slot_id', 'repeats', 'user_id'])]
+#[Fillable(['school_id', 'coordinator_activity_id', 'teacher_id', 'date', 'schedule_slot_id', 'repeats', 'is_history', 'note', 'import_ref', 'user_id'])]
 class CoordinatorSession extends Model
 {
     use Auditable, BelongsToSchool;
@@ -19,7 +20,14 @@ class CoordinatorSession extends Model
         return [
             'date' => 'date',
             'repeats' => 'boolean',
+            'is_history' => 'boolean',
         ];
+    }
+
+    /** Sin las horas importadas del histórico: solo se ven en Horas Coordinador. @param Builder<static> $query */
+    public function scopeScheduled(Builder $query): void
+    {
+        $query->where('is_history', false);
     }
 
     /** @return BelongsTo<CoordinatorActivity, $this> */

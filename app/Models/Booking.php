@@ -21,7 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'school_id', 'student_id', 'date', 'schedule_slot_id', 'kind', 'modality', 'teacher_availability_id', 'club_session_id',
     'teacher_id', 'classroom_id', 'virtual_room', 'is_waitlist', 'offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token', 'confirmation_requested_at', 'confirmed_at', 'keeps_teacher', 'status', 'cancellation_reason_id', 'cancelled_at', 'ungraded_reason_id', 'ungraded_comment',
-    'book_id', 'lesson_id', 'activity_number', 'booked_by_reception', 'is_history', 'user_id',
+    'book_id', 'lesson_id', 'activity_number', 'booked_by_reception', 'is_history', 'history_note', 'club_code', 'import_ref', 'user_id',
 ])]
 #[Hidden(['offer_token'])]
 class Booking extends Model
@@ -142,7 +142,8 @@ class Booking extends Model
     public function activityLabel(): string
     {
         if ($this->kind === BookingKind::Club) {
-            return (string) $this->clubSession?->code;
+            // El histórico importado trae la abreviatura sin club programado.
+            return (string) ($this->clubSession?->code ?? $this->club_code);
         }
 
         // Tipos sin actividad de la ruta: su nombre (la presentación en club, con la abreviatura del club); la
@@ -190,7 +191,7 @@ class Booking extends Model
     /** @return list<string> */
     protected function auditExcept(): array
     {
-        return ['offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token', 'confirmation_requested_at', 'confirmed_at'];
+        return ['offer_opens_at', 'offer_expires_at', 'offer_notified_at', 'offer_token', 'confirmation_requested_at', 'confirmed_at', 'import_ref'];
     }
 
     public function canBeChanged(): bool

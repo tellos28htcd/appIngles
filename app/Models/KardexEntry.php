@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * (is_pending) para que el alumno siga con las actividades siguientes; al presentarla se califica ese mismo renglón.
  */
 #[Fillable([
-    'school_id', 'student_id', 'booking_id', 'kind', 'book_id', 'lesson_id', 'activity_number', 'sort_order', 'points',
+    'school_id', 'student_id', 'booking_id', 'kind', 'book_id', 'lesson_id', 'activity_number', 'attempt', 'sort_order', 'points',
     'club_session_id', 'club_code', 'grade_id', 'is_pending', 'teacher_id', 'user_id', 'session_date', 'late_reason_id', 'late_comment',
     'observation_reason_id',
 ])]
@@ -31,6 +31,7 @@ class KardexEntry extends Model
             'kind' => BookingKind::class,
             'session_date' => 'date',
             'activity_number' => 'integer',
+            'attempt' => 'integer',
             'sort_order' => 'integer',
             'points' => 'integer',
             'is_pending' => 'boolean',

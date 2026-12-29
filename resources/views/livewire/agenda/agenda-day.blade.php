@@ -110,7 +110,8 @@
         </div>
 
         <div wire:loading.delay.class="opacity-60" class="transition-opacity">
-            @if (! $isReady)
+            {{-- El histórico se ve aunque la semana no esté armada en Disponibilidad. --}}
+            @if (! $isReady && $this->bookings->isEmpty())
                 <x-ui.empty-state icon="calendar" :title="__('agenda.week_not_ready')" />
             @elseif ($this->bookings->isEmpty())
                 <x-ui.empty-state icon="calendar" :title="__('agenda.empty')" :description="$canManage ? __('agenda.empty_hint') : null" />
@@ -248,6 +249,9 @@
                                             @endif
                                             @if ($booking->cancellationReason)
                                                 <span class="text-sm">· {{ $booking->cancellationReason->name }}</span>
+                                            @endif
+                                            @if ($booking->history_note)
+                                                <span class="block max-w-72 whitespace-normal text-sm text-ink-500" title="{{ __('agenda.history_note') }}">{{ $booking->history_note }}</span>
                                             @endif
                                         </td>
                                         @if ($canGrade)

@@ -2,6 +2,7 @@
 
 return [
     'title' => 'Agenda',
+    'history_note' => 'Observación del histórico',
     'subtitle' => 'Lugares libres por día y hora. Clic en una celda para agendar; clic en el día para ver su listado y marcar asistencia.',
     'my_title' => 'Agendar',
     'my_subtitle' => 'Elige en el calendario el día y la hora. El sistema te asigna el aula.',

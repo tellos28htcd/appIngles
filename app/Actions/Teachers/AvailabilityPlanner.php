@@ -303,7 +303,7 @@ final class AvailabilityPlanner
 
         // Actividades del coordinador que ocupan la hora del teacher (Revisión de Planeaciones): sin aula,
         // no sirven para clases ni clubs y en el panel llevan su letra.
-        $reviews = CoordinatorSession::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $day)
+        $reviews = CoordinatorSession::withoutGlobalScope('school')->scheduled()->where('school_id', $school->id)->whereDate('date', $day)
             ->whereNotNull('teacher_id')
             ->whereIn('coordinator_activity_id', CoordinatorActivity::withoutGlobalScope('school')->where('uses_teacher_hour', true)->select('id'))
             ->get()
@@ -521,7 +521,7 @@ final class AvailabilityPlanner
         foreach ($inRange(Booking::query()->active()->where('is_waitlist', false))->get()->filter($covered)->groupBy($key) as $at => $bookings) {
             $rows[$at][] = trans_choice('availability.conflicts.bookings', $bookings->count());
         }
-        foreach ($inRange(CoordinatorSession::query()->with('activity'))->get()->filter($covered) as $session) {
+        foreach ($inRange(CoordinatorSession::query()->scheduled()->with('activity'))->get()->filter($covered) as $session) {
             $rows[$key($session)][] = __('availability.conflicts.coordination', ['activity' => (string) $session->activity?->name]);
         }
 

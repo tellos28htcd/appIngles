@@ -579,7 +579,8 @@ final class KardexService
         return [
             'next' => $path->at($last !== null ? $last + 1 : app(AgendaService::class)->startIndex($student, $path)),
             'points' => $last !== null ? (int) ($path->at($last)['points'] ?? 0) : 0,
-            'graded' => $entries->where('kind', BookingKind::Session)->where('is_pending', false)->count(),
+            'graded' => $entries->where('kind', BookingKind::Session)->where('is_pending', false)
+                ->unique(fn (KardexEntry $entry) => $entry->lesson_id.'|'.$entry->activity_number)->count(),
             'pending' => $entries->firstWhere('is_pending', true),
             'total' => $path->steps()->count(),
             'entries' => $entries,
