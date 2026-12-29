@@ -75,7 +75,8 @@ final class KardexService
         $withType = fn (int $index, array $step): array => ['index' => $index, ...$step, 'type' => $types[$step['activity_number']] ?? GradeType::forActivityNumber($step['activity_number'])];
 
         // Presentación de la ruta reservada como Presentación: solo esa actividad (la siguiente o la pendiente).
-        if (in_array($booking->kind, PresentationService::KINDS, true) && $booking->lesson_id !== null) {
+        // La clase capturada después de que pasó también lleva solo la actividad que se eligió.
+        if (($booking->is_history || in_array($booking->kind, PresentationService::KINDS, true)) && $booking->lesson_id !== null) {
             $index = $path->indexOf($booking->lesson_id, $booking->activity_number);
             $entry = KardexEntry::withoutGlobalScope('school')->where('student_id', $student->id)->where('lesson_id', $booking->lesson_id)
                 ->where('activity_number', $booking->activity_number)->first();
@@ -124,6 +125,12 @@ final class KardexService
         return $today->copy()->subDays(self::DAYS_BACK)->startOfDay();
     }
 
+    /** Ya pasaron los días para calificarla (una clase capturada como histórico se califica en cualquier fecha). */
+    public function isTooOld(Booking $booking, CarbonInterface $today): bool
+    {
+        return ! $booking->is_history && $booking->date->toDateString() < $this->earliestDate($today)->toDateString();
+    }
+
     /** Se califica después del día de la práctica: pide motivo y comentario. */
     public function isLate(Booking $booking, CarbonInterface $today): bool
     {
@@ -149,7 +156,7 @@ final class KardexService
         if ($date > $today->toDateString()) {
             throw ValidationException::withMessages(['grades' => __('kardex.validation.future')]);
         }
-        if ($date < $this->earliestDate($today)->toDateString()) {
+        if ($this->isTooOld($booking, $today)) {
             throw ValidationException::withMessages(['grades' => __('kardex.validation.too_old', ['days' => self::DAYS_BACK])]);
         }
     }
@@ -241,7 +248,7 @@ final class KardexService
 
         [$reasonId, $comment] = $this->lateReason($booking, $today, $lateReasonId, $lateComment, $actor);
 
-        $moved = DB::transaction(function () use ($booking, $chosen, $actor, $reasonId, $comment): array {
+        $moved = DB::transaction(function () use ($booking, $chosen, $actor, $reasonId, $comment, $today): array {
             foreach ($chosen as [$step, $grade, $observation]) {
                 // La presentación pendiente se califica en su mismo renglón del Kardex.
                 KardexEntry::withoutGlobalScope('school')->updateOrCreate(
@@ -257,7 +264,7 @@ final class KardexService
 
             $booking->update(['ungraded_reason_id' => null, 'ungraded_comment' => null]);
 
-            return $this->resequenceUpcoming($booking);
+            return $this->resequenceUpcoming($booking, $today);
         });
 
         // Las horas cuyas prácticas cambiaron de actividad (y de peso) se rebalancean.
@@ -432,7 +439,9 @@ final class KardexService
     /** Solo se quita la última práctica calificada del alumno (o un club), para no romper el orden. */
     public function remove(KardexEntry $entry): void
     {
-        if ($entry->kind === BookingKind::Session && ! $this->isLastGraded($entry)) {
+        // La de una clase capturada como histórico se quita en cualquier orden: así se llenó.
+        $isHistory = (bool) $entry->booking()->withoutGlobalScope('school')->value('is_history');
+        if ($entry->kind === BookingKind::Session && ! $isHistory && ! $this->isLastGraded($entry)) {
             throw ValidationException::withMessages(['correction' => __('kardex.validation.remove_last')]);
         }
 
@@ -461,7 +470,7 @@ final class KardexService
      */
     private function repeatPending(Booking $booking): array
     {
-        if ($booking->kind !== BookingKind::Session || $booking->lesson_id === null) {
+        if ($booking->kind !== BookingKind::Session || $booking->lesson_id === null || $booking->is_history) {
             return [];
         }
 
@@ -504,7 +513,8 @@ final class KardexService
         $startsAt = (string) $booking->slot()->withoutGlobalScope('school')->value('starts_at');
 
         return Booking::withoutGlobalScope('school')->where('student_id', $booking->student_id)->active()->where('kind', BookingKind::Session)
-            ->whereKeyNot($booking->id)->whereNull('ungraded_reason_id')->whereDoesntHave('kardexEntries')
+            // Las clases capturadas como histórico conservan la actividad que se eligió.
+            ->where('is_history', false)->whereKeyNot($booking->id)->whereNull('ungraded_reason_id')->whereDoesntHave('kardexEntries')
             ->where(fn ($query) => $query->whereDate('date', '>', $booking->date->toDateString())
                 ->orWhere(fn ($query) => $query->whereDate('date', $booking->date->toDateString())
                     ->whereHas('slot', fn ($slot) => $slot->withoutGlobalScope('school')->where('starts_at', '>', $startsAt))))
@@ -514,18 +524,27 @@ final class KardexService
 
     /**
      * Si el teacher calificó más prácticas de las reservadas, las siguientes reservaciones del alumno (aún sin
-     * calificar) se recorren a las prácticas que siguen en el Kardex.
+     * calificar) se recorren a las prácticas que siguen en el Kardex. Al calificar una clase capturada como histórico,
+     * solo las de hoy en adelante y solo si alguna lleva algo ya calificado.
      *
      * @return array<string, Booking> una por fecha y hora, de las que cambiaron de actividad
      */
-    private function resequenceUpcoming(Booking $booking): array
+    private function resequenceUpcoming(Booking $booking, CarbonInterface $today): array
     {
         $student = Student::withoutGlobalScope('school')->findOrFail($booking->student_id);
         $path = new ProgressPath($student->school);
         $next = ($this->lastGradedIndex($student, $path) ?? -1) + 1;
+        $upcoming = $this->upcomingPractices($booking);
+
+        if ($booking->is_history) {
+            $upcoming = $upcoming->filter(fn (Booking $item) => $item->status === BookingStatus::Booked && $item->date->toDateString() >= $today->toDateString())->values();
+            if ($upcoming->every(fn (Booking $item) => ($path->nearestIndex($item->lesson_id, $item->activity_number, before: true) ?? PHP_INT_MAX) >= $next)) {
+                return [];
+            }
+        }
 
         $changed = [];
-        foreach ($this->upcomingPractices($booking) as $position => $item) {
+        foreach ($upcoming as $position => $item) {
             $step = $path->at($next + $position);
             if ($step === null) {
                 break;

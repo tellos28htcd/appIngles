@@ -31,6 +31,7 @@ return [
 
     'events' => [
         'booked' => 'Reservó',
+        'recorded' => 'Capturó la clase (ya había pasado)',
         'waitlisted' => 'Entró a lista de espera',
         'promoted' => 'Pasó de lista de espera a aula',
         'cancelled' => 'Canceló',
@@ -327,6 +328,16 @@ return [
         'changed' => 'Reservación actualizada.',
     ],
 
+    'past' => [
+        'title' => 'Esta clase ya pasó.',
+        'hint' => 'Queda como "Asistió", lista para calificar, y no se le avisa al alumno.',
+        'book' => 'Libro',
+        'activity' => 'Actividad de las :hour',
+        'choose_activity' => 'Elige la actividad',
+        'teacher' => 'Teacher de las :hour',
+        'any_teacher' => 'Lo acomoda el sistema',
+    ],
+
     'presentation' => [
         'turn' => 'Le toca su presentación :practice: agéndala como Presentación (1 a 1 presencial o en línea, o en el club de la hora).',
         'pending' => 'Tiene pendiente su presentación :practice: agéndala como Presentación (1 a 1 presencial o en línea, o en el club de la hora).',
@@ -343,6 +354,9 @@ return [
         'no_presentation' => 'No le toca presentación: solo se agenda cuando llega a su A7 de las lecciones 15 y 17 o tiene una pendiente.',
         'week_not_ready' => 'La semana aún no está armada en el panel.',
         'past' => 'Esa hora ya pasó.',
+        'past_activity' => 'Elige la actividad que hizo el alumno en esa clase.',
+        'past_activity_done' => 'Esa actividad ya está calificada o en otra clase pasada del alumno.',
+        'past_teacher_full' => ':teacher no tiene lugar para esa clase (cupo o reglas de su aula).',
         'self_disabled' => 'Las reservaciones las hace recepción.',
         'day_before' => '{1} Solo puedes reservar para mañana. Para otro día, comunícate con Recepción.|[2,*] Solo puedes reservar desde mañana y hasta :days días después. Para otro día, comunícate con Recepción.',
         'today_or_tomorrow' => '{1} Solo puedes reservar para hoy y mañana. Para otro día, comunícate con Recepción.|[2,*] Solo puedes reservar desde hoy y hasta :days días después. Para otro día, comunícate con Recepción.',

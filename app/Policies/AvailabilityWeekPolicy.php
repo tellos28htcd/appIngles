@@ -25,4 +25,10 @@ class AvailabilityWeekPolicy
     {
         return $this->viewAny($actor) && in_array($actor->loadMissing('role')->role?->slug, self::EDITOR_ROLES, true);
     }
+
+    /** Regenerar una semana ya armada (se pierden las aulas asignadas): solo el Administrador de la escuela. */
+    public function regenerate(User $actor): bool
+    {
+        return $this->manage($actor) && $actor->role?->slug === Role::SCHOOL_ADMIN;
+    }
 }

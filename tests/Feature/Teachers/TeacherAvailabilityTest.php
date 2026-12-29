@@ -532,6 +532,12 @@ class TeacherAvailabilityTest extends TestCase
         $panel = Livewire::actingAs($this->user(Role::SCHOOL_ADMIN))->test(AvailabilityPanel::class);
         $this->actingAs($this->user(Role::RECEPTION));
         $panel->call('regenerate')->assertForbidden();
+
+        // El coordinador arma semanas y asigna aulas, pero no regenera.
+        $this->flushSession();
+        $this->actingAs($this->user(Role::ACADEMIC_COORDINATOR));
+        Livewire::test(AvailabilityPanel::class)->set('month', '2026-07')->set('week', $this->monday->toDateString())
+            ->assertDontSee(__('availability.regenerate'))->call('regenerate')->assertForbidden();
     }
 
     public function test_panel_permissions_and_isolation(): void

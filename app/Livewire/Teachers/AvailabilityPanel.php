@@ -127,7 +127,7 @@ class AvailabilityPanel extends Component
     /** Vuelve a armar la semana elegida desde cero (p. ej. se corrigió la fecha de ingreso de un teacher después de armarla). */
     public function regenerate(AvailabilityPlanner $planner): void
     {
-        $this->authorize('manage', AvailabilityWeek::class);
+        $this->authorize('regenerate', AvailabilityWeek::class);
         $planner->regenerateWeek($this->school(), CarbonImmutable::parse($this->week), auth()->id());
 
         $this->confirmingRegeneration = null;
@@ -235,6 +235,7 @@ class AvailabilityPanel extends Component
             'maxAverage' => max(1, (float) $average->max()),
             'generated' => $generated,
             'holidays' => $holidays,
+            'canRegenerate' => auth()->user()->can('regenerate', AvailabilityWeek::class),
             'canManage' => auth()->user()->can('manage', AvailabilityWeek::class),
             'classrooms' => $classrooms,
             'classroomNumbers' => $this->classroomNumbers($classrooms),

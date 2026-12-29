@@ -77,9 +77,11 @@ trait ChoosesBookingOptions
     /**
      * Reserva todas las opciones elegidas (en orden de hora) en una sola operación.
      *
+     * @param  array{steps: array<int|string, string>, teachers: array<int|string, string>}|null  $past  clases que ya pasaron (solo personal): por hora,
+     *                                                                                                   su actividad ("lección|actividad") y su teacher
      * @return list<Booking>|null null si hubo error (ya se avisó)
      */
-    protected function bookChoices(AgendaService $agenda, School $school, Student $student, CarbonImmutable $date, bool $byReception, bool $clubsOnly = false, bool $duringClass = false): ?array
+    protected function bookChoices(AgendaService $agenda, School $school, Student $student, CarbonImmutable $date, bool $byReception, bool $clubsOnly = false, bool $duringClass = false, ?array $past = null): ?array
     {
         $parsed = [];
         foreach (array_slice($this->choices, 0, max(self::MAX_CHOICES, (int) $student->max_daily_practices)) as $choice) {
@@ -103,9 +105,16 @@ trait ChoosesBookingOptions
 
         uasort($parsed, fn (array $a, array $b) => strcmp((string) $a[0]->starts_at, (string) $b[0]->starts_at));
 
+        $stepOf = function (int $slotId) use ($past): ?array {
+            $step = (string) ($past['steps'][$slotId] ?? '');
+
+            return preg_match('/^\d+\|\d+$/', $step) === 1 ? array_map('intval', explode('|', $step)) : null;
+        };
+
         try {
             return DB::transaction(fn () => array_values(array_map(
-                fn (array $item) => $agenda->book($school, $student, $date, $item[0], $item[1], $item[2], $item[3], auth()->user(), byReception: $byReception, duringClass: $duringClass)
+                fn (array $item) => $agenda->book($school, $student, $date, $item[0], $item[1], $item[2], $item[3], auth()->user(), byReception: $byReception, duringClass: $duringClass,
+                    teacherId: ((int) ($past['teachers'][$item[0]->id] ?? 0)) ?: null, allowPast: $past !== null, practice: $stepOf($item[0]->id))
                     ->setRelation('slot', $item[0]),
                 $parsed,
             )));

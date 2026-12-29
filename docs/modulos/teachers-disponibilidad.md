@@ -27,7 +27,7 @@ ventana; al guardar se recalculan las semanas armadas desde hoy y se actualiza e
 semana = histórico. Una hora con incidencia que nadie cubre se muestra **A** (ausente) en naranja.
 - Cada semana se arma con el botón **Armar semana**: horario base + aulas de la **última semana armada** (aunque se haya
   saltado alguna). El listado de semanas del mes se forma solo; el contenido, solo con el botón.
-- **Regenerar semana** (29-dic-2026; administrador y coordinador, con confirmación): quita lo armado y la arma otra vez, p. ej. si se
+- **Regenerar semana** (29-dic-2026; solo el administrador, con confirmación): quita lo armado y la arma otra vez, p. ej. si se
   corrigió una fecha de ingreso o un horario base después de armarla (también semanas pasadas). Aulas de la última semana armada
   anterior; sin ella, vacías. Las horas con alumnos o club conservan su aula y las reservaciones no se borran.
 - El aula se asigna o cambia con un clic en la celda. Un aula no tiene dos teachers a la misma hora (RN-05).

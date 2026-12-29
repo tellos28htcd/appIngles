@@ -830,6 +830,135 @@ class AgendaTest extends TestCase
         return $user->notifications()->where('type', AttendanceConfirmation::class)->get()->map(fn ($notice) => $notice->data['booking_id'])->sort()->values()->all();
     }
 
+    /** Captura una clase que ya pasó desde la celda del calendario. */
+    private function recordsPast(Student $student, int $hour, ?int $activity, string $teacher = '', string $kind = 'session', string $modality = 'in_person', ?int $clubId = null, string $date = self::MONDAY): Testable
+    {
+        $slotId = $this->slots[$hour]->id;
+
+        return Livewire::test(AgendaDay::class)->call('openSlot', $date, $slotId)->call('pickStudent', $student->id)
+            ->call('toggleChoice', "$slotId|$kind|$modality|$clubId")
+            ->set("pastSteps.$slotId", $activity === null ? '' : $this->firstLesson->id.'|'.$activity)->set("pastTeachers.$slotId", $teacher)->call('book');
+    }
+
+    public function test_a_past_class_is_recorded_as_attended_with_the_activity_chosen_by_hand_and_without_messages(): void
+    {
+        Notification::fake();
+        // Tres semanas después de la clase.
+        $this->travelTo(CarbonImmutable::parse('2026-08-17 12:00', 'America/Mexico_City'));
+        $student = $this->student($this->user(Role::STUDENT));
+        $dulce = Teacher::where('short_name', 'DULCE')->firstOrFail();
+
+        foreach ([Role::SCHOOL_ADMIN => 5, Role::RECEPTION => 3, Role::STUDENT_SERVICES => 4] as $role => $activity) {
+            $this->flushSession();
+            $this->actingAs($this->user($role));
+            $student = $activity === 5 ? $student : $this->student($this->user(Role::STUDENT));
+            // Sin actividad no se guarda.
+            $this->recordsPast($student, 9, null)->assertDispatched('toast', type: 'error', message: __('agenda.validation.past_activity'));
+            $this->recordsPast($student, 9, $activity, $activity === 5 ? (string) $dulce->id : '')->assertDispatched('toast', type: 'success');
+            $booking = Booking::where('student_id', $student->id)->sole();
+            $this->assertSame([BookingStatus::Attended, true, $activity, false], [$booking->status, $booking->is_history, $booking->activity_number, $booking->is_waitlist]);
+            $activity === 5 && $this->assertSame($dulce->id, $booking->teacher_id);
+            // La misma actividad no se repite en otra clase pasada.
+            $this->recordsPast($student, 10, $activity)->assertDispatched('toast', type: 'error', message: __('agenda.validation.past_activity_done'));
+        }
+        Notification::assertNothingSent();
+
+        // En el calendario la hora pasada sigue tenue, pero se puede elegir.
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertSeeHtml("openSlot('".self::MONDAY."', ".$this->slots[9]->id.')')->assertSeeHtml('opacity-60');
+
+        // Si fue un error se cancela, sin mensaje para el alumno.
+        app(AgendaService::class)->cancel($booking, $this->reasons['notice'], auth()->user());
+        Notification::assertNothingSent();
+        $this->recordsPast($student, 9, 4)->assertDispatched('toast', type: 'success');
+    }
+
+    public function test_other_roles_and_the_student_cannot_record_past_classes(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-08-17 12:00', 'America/Mexico_City'));
+        $student = $this->student();
+        $this->actingAs($this->user(Role::ACADEMIC_COORDINATOR));
+        Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->assertDontSeeHtml("openSlot('".self::MONDAY."'");
+        $this->recordsPast($student, 9, 1)->assertDispatched('toast', type: 'error', message: __('agenda.validation.past'));
+
+        // Ni el alumno, aunque el servicio reciba el permiso.
+        try {
+            app(AgendaService::class)->book($this->school, $student, CarbonImmutable::parse(self::MONDAY), $this->slots[9], BookingKind::Session, ClubModality::InPerson, null, null,
+                byReception: false, allowPast: true, practice: [$this->firstLesson->id, 1]);
+            $this->fail('El alumno no captura clases pasadas.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(__('agenda.validation.past'), $exception->errors()['booking'][0]);
+        }
+        $this->assertSame(0, Booking::count());
+
+        // Otra escuela no encuentra a este alumno.
+        $this->flushSession();
+        $this->actingAs($this->user(Role::RECEPTION, School::factory()->create()));
+        Livewire::test(AgendaDay::class)->call('create')->call('pickStudent', $student->id)->assertNotFound();
+    }
+
+    public function test_past_classes_keep_the_room_limits_without_waitlist_and_todays_hours_only_open_from_the_calendar(): void
+    {
+        $this->school->update(['books_without_classroom' => true]);
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 10:30', 'America/Mexico_City'));
+        $this->actingAs($this->user(Role::RECEPTION));
+        $dulce = Teacher::where('short_name', 'DULCE')->firstOrFail();
+
+        // Cupo de 2 por aula: el tercero con ese teacher no cabe; las 9 ya terminaron y no hay lista de espera.
+        foreach ([1, 4] as $activity) {
+            $this->recordsPast($this->student(), 9, $activity, (string) $dulce->id)->assertDispatched('toast', type: 'success');
+        }
+        $this->recordsPast($this->student(), 9, 1, (string) $dulce->id)
+            ->assertDispatched('toast', type: 'error', message: __('agenda.validation.past_teacher_full', ['teacher' => $dulce->panelName()]));
+        $this->assertSame(0, Booking::where('is_waitlist', true)->count());
+
+        // A las 10:30, la clase de las 10 sigue: se agenda como siempre, no como histórico.
+        $student = $this->student();
+        $this->recordsPast($student, 10, 6)->assertDispatched('toast', type: 'success');
+        $booking = Booking::where('student_id', $student->id)->sole();
+        $this->assertSame([BookingStatus::Booked, false, 1], [$booking->status, $booking->is_history, $booking->activity_number]);
+
+        // "Nueva reservación" de hoy no ofrece la hora que ya terminó.
+        $hours = Livewire::test(AgendaDay::class)->set('date', self::MONDAY)->call('create')->call('pickStudent', $this->student()->id)->instance()->options;
+        $this->assertSame([$this->slots[10]->id], array_map(fn (array $hour) => $hour['slot']->id, $hours));
+    }
+
+    public function test_past_classes_are_graded_any_day_one_by_one_and_only_move_the_next_class_when_needed(): void
+    {
+        $grade = Grade::create(['school_id' => $this->school->id, 'code' => 'F', 'name' => 'Firma', 'type' => GradeType::Signature, 'sort_order' => 1, 'is_active' => true]);
+        $reception = $this->user(Role::RECEPTION);
+        $this->actingAs($reception);
+        $student = $this->student();
+        // Su próxima clase quedó con la A1, porque aún no estaba su histórico.
+        $this->travelTo(CarbonImmutable::parse('2026-08-17 12:00', 'America/Mexico_City'));
+        $next = CarbonImmutable::parse('2026-08-24');
+        app(AvailabilityPlanner::class)->generateWeek($this->school, $next);
+        $upcoming = app(AgendaService::class)->book($this->school, $student, $next, $this->slots[9], BookingKind::Session, ClubModality::InPerson, null, $reception, byReception: true);
+        $this->assertSame(1, $upcoming->activity_number);
+
+        // Se capturan en desorden: la A3 y después la A1, que faltaba.
+        $this->recordsPast($student, 10, 3)->assertDispatched('toast', type: 'success');
+        $this->recordsPast($student, 9, 1)->assertDispatched('toast', type: 'success');
+        [$third, $first] = [Booking::where('student_id', $student->id)->where('is_history', true)->where('activity_number', 3)->sole(), Booking::where('student_id', $student->id)->where('is_history', true)->where('activity_number', 1)->sole()];
+        $kardex = app(KardexService::class);
+        $today = CarbonImmutable::parse('2026-08-17');
+
+        // Cada una ofrece solo su actividad.
+        $this->assertSame([3], array_column($kardex->pendingSteps($third), 'activity_number'));
+        $kardex->gradeSession($third, [$grade->id], $reception, $today);
+        // La próxima llevaba la A1 (antes de lo calificado): pasa a la A4. La otra clase pasada no se mueve.
+        $this->assertSame([4, 1], [$upcoming->refresh()->activity_number, $first->refresh()->activity_number]);
+
+        $this->assertSame([1], array_column($kardex->pendingSteps($first), 'activity_number'));
+        $kardex->gradeSession($first, [$grade->id], $reception, $today);
+        $this->assertSame([[1, '2026-07-27'], [3, '2026-07-27']], KardexEntry::where('student_id', $student->id)->orderBy('activity_number')->get()
+            ->map(fn (KardexEntry $entry) => [$entry->activity_number, $entry->session_date->toDateString()])->all());
+        $this->assertSame(4, $upcoming->refresh()->activity_number);
+
+        // Una clase normal sigue con su límite de días.
+        $first->update(['is_history' => false]);
+        $this->assertTrue($kardex->isTooOld($first, $today));
+    }
+
     public function test_the_student_is_asked_an_hour_before_about_the_hours_in_a_row_and_silence_keeps_the_booking(): void
     {
         $melissa = Teacher::where('short_name', 'MELISSA')->sole();
@@ -1216,7 +1345,11 @@ class AgendaTest extends TestCase
         $this->assertTrue($waiting->refresh()->is_waitlist);
         $melissa->update(['trained_online' => true]);
         $this->artisan('agenda:rebalance')->assertSuccessful();
-        $this->assertSame([false, $melissa->id], [$waiting->refresh()->is_waitlist, $waiting->teacher_id]);
+        // Entra (él con Melissa, o en el lugar que deja otro en línea que pasa con ella) y las cargas quedan parejas: 2 y 3 alumnos.
+        $this->assertFalse($waiting->refresh()->is_waitlist);
+        $placed = Booking::active()->where('is_waitlist', false)->where('schedule_slot_id', $this->slots[9]->id)->get();
+        $this->assertSame([2, 3], $placed->countBy('teacher_id')->sort()->values()->all());
+        $this->assertTrue($placed->where('teacher_id', $melissa->id)->contains(fn (Booking $booking) => $booking->modality === ClubModality::Online));
 
         // Nadie capacitado presencial: la mentoría especial tampoco tiene aula.
         $melissa->update(['trained_in_person' => false]);

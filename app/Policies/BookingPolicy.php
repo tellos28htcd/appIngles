@@ -39,6 +39,13 @@ class BookingPolicy
         return $this->changeActivity($actor);
     }
 
+    /** Capturar una clase que ya pasó (histórico): Administrador de la escuela, Recepción y Atención al alumno. */
+    public function bookPast(User $actor): bool
+    {
+        return $this->manage($actor)
+            && in_array($actor->loadMissing('role')->role?->slug, [Role::SCHOOL_ADMIN, Role::RECEPTION, Role::STUDENT_SERVICES], true);
+    }
+
     /** Pesos newton y carga de cada aula en el listado del día: solo Administrador de escuela y Recepción. */
     public function viewWeights(User $actor): bool
     {

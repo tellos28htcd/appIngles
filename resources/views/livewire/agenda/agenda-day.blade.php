@@ -49,7 +49,7 @@
             </button>
             @unless ($calendarCollapsed)
                 <div id="agenda-calendar" wire:loading.delay.class="opacity-60" class="transition-opacity">
-                    @include('livewire.agenda.partials.week-grid', ['selectedDate' => $day->toDateString(), 'canPick' => $canManage, 'canSelectDay' => true])
+                    @include('livewire.agenda.partials.week-grid', ['selectedDate' => $day->toDateString(), 'canPick' => $canManage, 'canPickPast' => $canBookPast, 'canSelectDay' => true])
                 </div>
             @endunless
         </div>
@@ -229,7 +229,7 @@
                                                 @if ($booking->is_waitlist && $active) title="{{ __('agenda.weights.waitlist_hint') }}" @endif>{{ $active ? ($group['weights'][$booking->id] ?? '') : '—' }}</td>
                                         @endif
                                         <td class="whitespace-nowrap px-4 py-1">
-                                            @if ($canManage && $booking->status === \App\Enums\BookingStatus::Attended)
+                                            @if ($canManage && $booking->status === \App\Enums\BookingStatus::Attended && ! $booking->is_history)
                                                 {{-- Asistencia marcada por error: doble clic la quita. --}}
                                                 <button type="button" wire:dblclick="undoAttendance({{ $booking->id }})" title="{{ __('agenda.actions.undo_attendance') }}"
                                                         aria-label="{{ __('agenda.actions.undo_attendance') }}" class="cursor-pointer rounded-full select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
@@ -311,9 +311,13 @@
                     <x-ui.button size="sm" variant="ghost" wire:click="clearStudent">{{ __('agenda.actions.change_student') }}</x-ui.button>
                 </div>
 
-                @include('livewire.agenda.partials.presentation-turn', ['turn' => $presentationTurn, 'canLeavePending' => $canLeavePending])
+                @if ($past['hours'] === [])
+                    @include('livewire.agenda.partials.presentation-turn', ['turn' => $presentationTurn, 'canLeavePending' => $canLeavePending])
+                @endif
 
                 @include('livewire.agenda.partials.options', ['options' => $this->options, 'multiple' => true, 'maxChoices' => $this->maxChoices(), 'bookingGroup' => $bookingGroup])
+
+                @include('livewire.agenda.partials.past-class', ['past' => $past])
             @else
                 <x-ui.input name="search" :label="__('agenda.form.search')" :placeholder="__('agenda.form.search_placeholder')" wire:model.live.debounce.300ms="search" autocomplete="off" />
                 @if (mb_strlen(trim($search)) >= 2)

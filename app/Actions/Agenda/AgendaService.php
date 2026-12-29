@@ -966,7 +966,7 @@ final class AgendaService
      * reservaciones. Todo en pocas consultas (no por celda).
      *
      * @param  list<CarbonImmutable>  $days
-     * @return array<string, array{past: bool, session: array{free: int, capacity: int, in_person: int, online: int}, online: array{free: int, capacity: int}, waitlist: bool, waiting: int, booked: int, clubs: list<array{id: int, code: string, name: ?string, modality: ClubModality, color: int, free: int, capacity: int}>}>
+     * @return array<string, array{past: bool, ended: bool, session: array{free: int, capacity: int, in_person: int, online: int}, online: array{free: int, capacity: int}, waitlist: bool, waiting: int, booked: int, clubs: list<array{id: int, code: string, name: ?string, modality: ClubModality, color: int, free: int, capacity: int}>}>
      */
     public function weekAvailability(School $school, array $days, bool $byReception = false, bool $duringClass = false): array
     {
@@ -1019,6 +1019,7 @@ final class AgendaService
 
             $result[$at] = [
                 'past' => ! isset($slots[$slotId]) || ! $this->isFuture($school, CarbonImmutable::parse($date), $slots[$slotId], $byReception, $duringClass),
+                'ended' => isset($slots[$slotId]) && $this->hasEnded($school, CarbonImmutable::parse($date), $slots[$slotId]),
                 'session' => [
                     'free' => (int) $rooms->sum($cellFree), 'capacity' => (int) $capacity,
                     'in_person' => $sessions->filter(fn (Booking $booking) => $booking->modality === ClubModality::InPerson)->count(),
@@ -1079,7 +1080,7 @@ final class AgendaService
      *
      * @return list<array{slot: ScheduleSlot, options: list<array{kind: string, modality: string, club_session_id: ?int, label: string, free: int, waitlist: bool}>}>
      */
-    public function options(School $school, Student $student, CarbonImmutable $date, bool $byReception = false, bool $duringClass = false): array
+    public function options(School $school, Student $student, CarbonImmutable $date, bool $byReception = false, bool $duringClass = false, bool $allowPast = false): array
     {
         if (! $this->planner->isGenerated($school, $date->startOfWeek(CarbonInterface::MONDAY))) {
             return [];
@@ -1095,6 +1096,12 @@ final class AgendaService
         $result = [];
 
         foreach ($this->planner->slots($school) as $slot) {
+            if ($allowPast && $byReception && $this->hasEnded($school, $date, $slot)) {
+                $past = $this->pastOptions($school, $student, $date, $slot, $clubs->where('schedule_slot_id', $slot->id), $excluded);
+                collect($past)->contains(fn (array $item) => ($item['blocked'] ?? null) === null) && $result[] = ['slot' => $slot, 'options' => $past];
+
+                continue;
+            }
             if (! $this->isFuture($school, $date, $slot, $byReception, $duringClass)) {
                 continue;
             }
@@ -1154,6 +1161,32 @@ final class AgendaService
     }
 
     /**
+     * Opciones de una hora que ya terminó, para capturarla como histórico: los lugares que quedaron, sin lista de espera;
+     * el club, sin revisar nivel ni lección (los de hoy no son los de esa fecha).
+     *
+     * @param  Collection<int, ClubSession>  $clubs
+     * @param  list<int>  $excluded
+     * @return list<array<string, mixed>>
+     */
+    private function pastOptions(School $school, Student $student, CarbonImmutable $date, ScheduleSlot $slot, Collection $clubs, array $excluded): array
+    {
+        $options = [];
+        [$inPerson, $online] = $this->seatsFor($school, $student, null, $date, $slot, $excluded);
+        foreach ([ClubModality::InPerson->value => $inPerson, ClubModality::Online->value => $online] as $modality => $free) {
+            $free > 0 && $options[] = ['kind' => BookingKind::Session->value, 'modality' => $modality, 'club_session_id' => null, 'label' => __('agenda.option_session'), 'free' => $free, 'waitlist' => false];
+        }
+        foreach ($clubs as $club) {
+            $seats = $this->clubFreeSeats($school, $club);
+            $options[] = ['kind' => BookingKind::Club->value, 'modality' => $club->modality->value, 'club_session_id' => $club->id,
+                'label' => __('agenda.option_club', ['code' => $club->code, 'name' => $club->club?->name]), 'free' => $seats, 'waitlist' => false,
+                'blocked' => $seats < 1 ? __('agenda.blocked.full') : null, 'is_field_trip' => $club->isFieldTrip()];
+        }
+        $presentation = $this->missingSteps($school, $student, presentations: true)->first();
+
+        return [...$options, ...$this->receptionOptions($school, $student, $date, $slot, $clubs, $excluded, $presentation === null ? null : ['step' => $presentation, 'pending' => false])];
+    }
+
+    /**
      * Lugares para el alumno a esa hora con su siguiente actividad: presenciales (aulas físicas) y en línea
      * (híbrida o aula virtual), según las reglas de aulas.
      *
@@ -1194,11 +1227,57 @@ final class AgendaService
         return $limit->isAfter(CarbonImmutable::now($timezone));
     }
 
+    /** La clase de esa hora ya terminó (zona horaria de la escuela). */
+    private function hasEnded(School $school, CarbonInterface $date, ScheduleSlot $slot): bool
+    {
+        return ! $this->isFuture($school, $date, $slot, duringClass: true);
+    }
+
+    // ── Clases que ya pasaron (histórico) ─────────────────────────
+
+    /**
+     * Actividades de la ruta que se pueden capturar en una clase que ya pasó, en su orden: las que no están calificadas ni
+     * en otra clase pasada del alumno. Las de una reservación próxima sí salen (al calificarla, la próxima se recorre).
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function missingSteps(School $school, Student $student, bool $presentations): Collection
+    {
+        $timezone = $school->timezone ?: config('appingles.timezone');
+        $key = fn (int|string|null $lessonId, int|string|null $activity) => $lessonId.'|'.$activity;
+        $graded = KardexEntry::withoutGlobalScope('school')->where('student_id', $student->id)->where('kind', BookingKind::Session)->where('is_pending', false)
+            ->whereNotNull('lesson_id')->get(['lesson_id', 'activity_number'])->map(fn (KardexEntry $entry) => $key($entry->lesson_id, $entry->activity_number));
+        $taken = Booking::withoutGlobalScope('school')->where('student_id', $student->id)->active()->where('is_waitlist', false)->whereNull('ungraded_reason_id')
+            ->whereIn('kind', [BookingKind::Session, ...PresentationService::KINDS])->whereNotNull('lesson_id')
+            ->where(fn ($query) => $query->where('status', BookingStatus::Attended)->orWhereDate('date', '<', CarbonImmutable::now($timezone)->toDateString()))
+            ->get(['lesson_id', 'activity_number'])->map(fn (Booking $booking) => $key($booking->lesson_id, $booking->activity_number));
+        $done = $graded->toBase()->merge($taken->toBase())->flip();
+
+        return (new ProgressPath($school))->steps()
+            ->filter(fn (array $step) => PresentationService::isPresentation($step) === $presentations && ! $done->has($key($step['lesson_id'], $step['activity_number'])))->values();
+    }
+
+    /**
+     * Teachers con aula para alumnos a esa hora (para elegir quién dio una clase que ya pasó).
+     *
+     * @return array<int, string> teacher_id => nombre
+     */
+    public function teachersAt(School $school, CarbonInterface $date, int $slotId): array
+    {
+        return collect($this->dayRoomCells($school, $date)->get($slotId, []))->filter(fn (TeacherAvailability $cell) => $cell->teacher !== null && ! $cell->teacher->is_waitlist)
+            ->mapWithKeys(fn (TeacherAvailability $cell) => [$cell->teacher_id => $cell->teacher->panelName()])->sort()->all();
+    }
+
     // ── Reservar ──────────────────────────────────────────────────
 
-    /** Reserva una hora para el alumno (lo hace él mismo o recepción). */
+    /**
+     * Reserva una hora para el alumno (lo hace él mismo o recepción). Con $allowPast, una hora que ya terminó se captura
+     * como histórico: queda en "Asistió", con la actividad elegida ($practice), sin lista de espera y sin avisar al alumno.
+     *
+     * @param  array{0: int, 1: int}|null  $practice  lección y actividad de una clase que ya pasó (práctica o presentación)
+     */
     public function book(School $school, Student $student, CarbonImmutable $date, ScheduleSlot $slot, BookingKind $kind, ClubModality $modality,
-        ?int $clubSessionId, ?User $user, bool $byReception, bool $duringClass = false, ?int $teacherId = null): Booking
+        ?int $clubSessionId, ?User $user, bool $byReception, bool $duringClass = false, ?int $teacherId = null, bool $allowPast = false, ?array $practice = null): Booking
     {
         $fail = fn (string $key, array $replace = []) => throw ValidationException::withMessages(['booking' => __("agenda.validation.$key", $replace)]);
         $timezone = $school->timezone ?: config('appingles.timezone');
@@ -1208,7 +1287,8 @@ final class AgendaService
             $fail('week_not_ready');
         }
 
-        if (! $this->isFuture($school, $date, $slot, $byReception, $duringClass)) {
+        $isHistory = $allowPast && $byReception && $this->hasEnded($school, $date, $slot);
+        if (! $isHistory && ! $this->isFuture($school, $date, $slot, $byReception, $duringClass)) {
             $fail('past');
         }
 
@@ -1229,7 +1309,7 @@ final class AgendaService
             $fail('in_person_only', ['kind' => $kind->label()]);
         }
 
-        return DB::transaction(function () use ($school, $student, $date, $slot, $kind, $modality, $clubSessionId, $user, $byReception, $fail, $today, $teacherId): Booking {
+        return DB::transaction(function () use ($school, $student, $date, $slot, $kind, $modality, $clubSessionId, $user, $byReception, $fail, $today, $teacherId, $isHistory, $practice): Booking {
             // Bloquea las reservaciones del alumno ese día para no duplicar ni pasar los límites con dos clics.
             $day = Booking::withoutGlobalScope('school')->where('student_id', $student->id)->whereDate('date', $date->toDateString())->active()->lockForUpdate()->get();
 
@@ -1237,7 +1317,8 @@ final class AgendaService
                 $fail('duplicate');
             }
 
-            $limit = $this->dailyLimit($student, $today);
+            // En una clase que ya pasó no aplica el límite por su asistencia de hoy.
+            $limit = $isHistory ? ($student->max_daily_practices ?: self::FULL_ATTENDANCE_HOURS) : $this->dailyLimit($student, $today);
             if ($kind->countsTowardsDailyLimit($school, $modality) && $this->practiceCount($day, $school) >= $limit) {
                 $fail($student->max_daily_practices ? 'daily_limit_special' : 'daily_limit', ['hours' => $limit]);
             }
@@ -1246,14 +1327,27 @@ final class AgendaService
 
             $booking = new Booking([
                 'school_id' => $school->id, 'student_id' => $student->id, 'date' => $date->toDateString(), 'schedule_slot_id' => $slot->id,
-                'kind' => $kind, 'modality' => $modality, 'status' => BookingStatus::Booked, 'booked_by_reception' => $byReception, 'user_id' => $user?->id,
+                'kind' => $kind, 'modality' => $modality, 'status' => $isHistory ? BookingStatus::Attended : BookingStatus::Booked, 'booked_by_reception' => $byReception,
+                'is_history' => $isHistory, 'user_id' => $user?->id,
                 'keeps_teacher' => $teacherId !== null,
             ]);
+
+            if ($isHistory && ($kind->isPractice() || in_array($kind, PresentationService::KINDS, true))) {
+                $practice ?? $fail('past_activity');
+                $step = $this->missingSteps($school, $student, presentations: ! $kind->isPractice())
+                    ->first(fn (array $item) => $item['lesson_id'] === $practice[0] && $item['activity_number'] === $practice[1]) ?? $fail('past_activity_done');
+                $booking->fill(['book_id' => $step['book_id'], 'lesson_id' => $step['lesson_id'], 'activity_number' => $step['activity_number']]);
+            }
 
             $this->place($school, $student, $date, $slot, $kind, $modality, $clubSessionId, $booking, $fail, $teacherId);
 
             $booking->save();
 
+            if ($isHistory) {
+                $this->log($booking, 'recorded', $booking->placeLabel(), $user);
+
+                return $booking;
+            }
             if ($kind->usesPracticeRoom() && ! $booking->is_waitlist && $this->rebalance($school, $date, $slot, $user, quiet: [$booking->id]) > 0) {
                 $booking->refresh();
             }
@@ -1282,7 +1376,7 @@ final class AgendaService
                 ->where('schedule_slot_id', $slot->id)->with('club')->lockForUpdate()->find($clubSessionId);
 
             // La presentación en club no depende del nivel del alumno.
-            if ($club === null || ($kind === BookingKind::Club && ! $this->clubAllows($school, $club, $this->nextActivity($student, $path), $path, $student))) {
+            if ($club === null || ($kind === BookingKind::Club && ! $booking->is_history && ! $this->clubAllows($school, $club, $this->nextActivity($student, $path), $path, $student))) {
                 $fail('club_not_allowed');
             }
             if ($kind === BookingKind::ClubPresentation && $this->clubPresentationSeats($school, $club, $booking->id) < 1) {
@@ -1292,7 +1386,7 @@ final class AgendaService
             // Field Trip: el alumno va al grupo de un teacher con lugar; lleno, a la lista de espera del club.
             if ($club->isFieldTrip()) {
                 $seat = $this->fieldTripSeat($club, $booking->exists ? $booking->id : null);
-                ($seat === null && $kind !== BookingKind::Club) && $fail('full');
+                ($seat === null && ($kind !== BookingKind::Club || $booking->is_history)) && $fail('full');
                 $booking->fill(['club_session_id' => $club->id, 'modality' => $club->modality, 'teacher_id' => $seat['teacher_id'] ?? null,
                     'classroom_id' => $seat['classroom_id'] ?? null, 'is_waitlist' => $seat === null]);
                 $kind === BookingKind::ClubPresentation && $this->fillPresentation($student, $path, $booking, $fail);
@@ -1302,7 +1396,7 @@ final class AgendaService
 
             // Club lleno: a su lista de espera. La presentación en club necesita lugar.
             $isFull = $this->clubFreeSeats($school, $club) < 1;
-            ($isFull && $kind !== BookingKind::Club) && $fail('full');
+            ($isFull && ($kind !== BookingKind::Club || $booking->is_history)) && $fail('full');
             $booking->fill(['club_session_id' => $club->id, 'modality' => $club->modality, 'teacher_id' => $isFull ? null : $club->teacher_id,
                 'classroom_id' => $isFull ? null : $club->classroom_id, 'is_waitlist' => $isFull]);
             $kind === BookingKind::ClubPresentation && $this->fillPresentation($student, $path, $booking, $fail);
@@ -1310,7 +1404,15 @@ final class AgendaService
             $kind === BookingKind::Presentation && $this->fillPresentation($student, $path, $booking, $fail);
             // Mentoría, entrega de material o presentación 1 a 1: aula de práctica sin actividad de la ruta ni lista de espera.
             $booking->student_id ??= $student->id;
-            $this->placeSession($school, $booking, $date, $slot, allowWaitlist: false) || $fail($kind->isExclusive() ? 'no_free_room' : 'full');
+            $this->placeSession($school, $booking, $date, $slot, allowWaitlist: false, onlyTeacherId: $teacherId) || $fail(match (true) {
+                $teacherId !== null => 'past_teacher_full',
+                $kind->isExclusive() => 'no_free_room',
+                default => 'full',
+            }, ['teacher' => (string) Teacher::withoutGlobalScope('school')->find($teacherId)?->panelName()]);
+        } elseif ($booking->is_history) {
+            // Clase que ya pasó: la actividad se eligió a mano; con el teacher elegido o en el aula con lugar.
+            $this->placeSession($school, $booking, $date, $slot, allowWaitlist: false, onlyTeacherId: $teacherId) || $fail($teacherId !== null ? 'past_teacher_full' : 'full', [
+                'teacher' => (string) Teacher::withoutGlobalScope('school')->find($teacherId)?->panelName()]);
         } else {
             $step = $this->nextActivity($student, $path) ?? $fail('no_activity');
             $this->ensurePracticeAllowed($student, $path, $step, $fail);
@@ -1338,6 +1440,11 @@ final class AgendaService
     /** La presentación lleva la actividad que le toca (la pendiente o su siguiente A7). */
     private function fillPresentation(Student $student, ProgressPath $path, Booking $booking, Closure $fail): void
     {
+        // En una clase que ya pasó, la presentación se eligió a mano.
+        if ($booking->is_history && $booking->lesson_id !== null) {
+            return;
+        }
+
         $turn = $this->presentations->turn($student, $path, $this->nextActivity($student, $path)) ?? $fail('no_presentation');
         $booking->fill(['book_id' => $turn['step']['book_id'], 'lesson_id' => $turn['step']['lesson_id'], 'activity_number' => $turn['step']['activity_number']]);
     }
@@ -1831,7 +1938,8 @@ final class AgendaService
     /** Asistencia marcada por error: regresa a Reservada. */
     public function undoAttendance(Booking $booking, ?User $user): void
     {
-        abort_unless($booking->status === BookingStatus::Attended, 422);
+        // Una clase capturada después de que pasó siempre es "Asistió": si fue un error, se cancela.
+        abort_unless($booking->status === BookingStatus::Attended && ! $booking->is_history, 422);
 
         $booking->update(['status' => BookingStatus::Booked]);
         $this->log($booking, 'attendance_undone', null, $user);
@@ -1917,7 +2025,7 @@ final class AgendaService
         }
 
         // Sus otras prácticas reservadas se recorren: la que canceló no se salta.
-        $practice !== null && $this->reorderActivities(School::findOrFail($booking->school_id), $booking->student_id, $user, $practice, $quiet);
+        $practice !== null && ! $booking->is_history && $this->reorderActivities(School::findOrFail($booking->school_id), $booking->student_id, $user, $practice, $quiet);
     }
 
     /**

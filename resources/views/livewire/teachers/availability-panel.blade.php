@@ -13,12 +13,12 @@
             <x-ui.button variant="outline" wire:click="previousWeek" aria-label="{{ __('availability.previous_week') }}">‹ {{ __('availability.previous') }}</x-ui.button>
             <x-ui.button variant="outline" wire:click="nextWeek" aria-label="{{ __('availability.next_week') }}">{{ __('availability.next') }} ›</x-ui.button>
         </div>
-        @if ($generated && $canManage)
+        @if ($generated && $canRegenerate)
             <x-ui.button variant="secondary" class="md:ml-auto" wire:click="$set('confirmingRegeneration', true)">{{ __('availability.regenerate') }}</x-ui.button>
         @endif
     </section>
 
-    @if ($generated && $canManage)
+    @if ($generated && $canRegenerate)
         <x-ui.modal wire:model="confirmingRegeneration" :title="__('availability.regenerate_title', ['week' => $weekOptions[$week] ?? ''])">
             <p class="text-sm text-ink-700">{{ __('availability.regenerate_hint') }}</p>
             <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-ink-700">

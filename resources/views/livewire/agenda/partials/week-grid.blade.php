@@ -1,5 +1,6 @@
 {{-- Calendario semanal de la agenda: por día y hora, lugares de práctica (presencial / en línea) y de cada club.
      Variables: $days, $scheduleSlots, $availability, $holidays, $planner, $selectedDate (o null), $canPick (clic en la celda), $canSelectDay.
+     $canPickPast (opcional, solo personal): las horas que ya terminaron, en tono tenue, también se eligen (histórico).
      $coordination (opcional, solo personal): lo programado en Horas Coordinador por "fecha|hora"; el alumno nunca lo recibe.
      $studentView (alumno): sin números de cupo ni conteos; lo lleno en tono tenue. --}}
 @php
@@ -53,7 +54,7 @@
                     @foreach ($days as $day)
                         @php($cell = isset($holidays[$day->toDateString()]) || ! $planner->slotAppliesOn($slot, $day->dayOfWeekIso) ? null : ($availability[$day->toDateString().'|'.$slot->id] ?? null))
                         @php($hasPlaces = $cell && ($cell['session']['capacity'] > 0 || $cell['online']['capacity'] > 0 || $cell['clubs'] !== []))
-                        @php($clickable = $canPick && $hasPlaces && ! $cell['past'])
+                        @php($clickable = $canPick && $hasPlaces && (! $cell['past'] || (($canPickPast ?? false) && $cell['ended'])))
                         <td @class(['h-14 min-w-40 border-b border-l border-line p-1 align-top', 'bg-surface-2' => ! $hasPlaces, 'opacity-60' => $cell && $cell['past']])>
                             @php($coordinationHere = $coordination[$day->toDateString().'|'.$slot->id] ?? [])
                             @if ($hasPlaces)

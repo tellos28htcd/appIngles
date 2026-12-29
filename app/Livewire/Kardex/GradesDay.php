@@ -241,7 +241,7 @@ class GradesDay extends Component
                 ? [KardexService::PENDING => __('kardex.pending_option')] : []))->all(),
             'byType' => $byType->all(),
             'late' => $kardex->isLate($booking, $this->today()),
-            'gradable' => $booking->date->toDateString() >= $kardex->earliestDate($this->today())->toDateString(),
+            'gradable' => ! $kardex->isTooOld($booking, $this->today()),
             'attended' => $booking->status === BookingStatus::Attended,
         ];
     }

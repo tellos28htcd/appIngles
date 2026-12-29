@@ -238,3 +238,12 @@ Aulas (sin capacidad, el cupo por sesión). Se ofrecen todas las aulas virtuales
 - **Cambio de teacher:** en "Cambiar reservación", Recepción y Administración eligen el teacher del alumno (solo grupos
   con lugar). Queda en el historial ("Cambió de teacher (Field Trip)"). En los demás tipos el teacher no se elige.
 - Cada teacher califica a sus alumnos (Calificaciones filtra por el teacher de la reservación).
+
+## Clases que ya pasaron: histórico (29-dic-2026)
+- Administrador, Recepción y Atención al alumno capturan clases de horas que ya terminaron (`BookingPolicy::bookPast`), en semanas
+  armadas. La celda conserva su tono tenue y se puede elegir. El alumno y los demás roles, como antes.
+- La **actividad se elige a mano** entre las que no están calificadas ni en otra clase pasada; el teacher es opcional.
+- Queda como "Asistió" (`bookings.is_history`), sin lista de espera y sin mensajes al alumno. Respeta cupos y reglas del aula y los
+  máximos por día de Mi Instituto; no aplica el límite por asistencia ni el nivel o la lección mínima del club.
+- Se califica en cualquier fecha, solo la actividad elegida, desde el botón "Calificaciones" de la Agenda. No recorre otras clases
+  pasadas; las próximas se recorren solo si llevaban algo ya calificado. Si fue un error, se cancela y se captura otra vez.

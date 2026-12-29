@@ -15,6 +15,11 @@ class SendBookingMessage
     /** @param  array{reason?: ?string, before?: string}  $extra */
     public function handle(Booking $booking, string $kind, ?User $actor, array $extra = []): void
     {
+        // Una clase capturada después de que pasó no se le avisa al alumno.
+        if ($booking->is_history) {
+            return;
+        }
+
         $user = Student::withoutGlobalScope('school')->with('user')->find($booking->student_id)?->user;
 
         if ($user === null || $actor?->id === $user->id) {

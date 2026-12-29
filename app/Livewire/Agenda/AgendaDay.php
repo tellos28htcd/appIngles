@@ -13,6 +13,7 @@ use App\Enums\BookingStatus;
 use App\Enums\ClubModality;
 use App\Enums\StudentStatus;
 use App\Livewire\Agenda\Concerns\ChoosesBookingOptions;
+use App\Models\Book;
 use App\Models\Booking;
 use App\Models\CancellationReason;
 use App\Models\Classroom;
@@ -65,6 +66,15 @@ class AgendaDay extends Component
     public string $search = '';
 
     public ?int $studentId = null;
+
+    /** Clase que ya pasó: libro cuyas actividades se muestran. */
+    public string $pastBook = '';
+
+    /** Clase que ya pasó: actividad elegida a mano por hora ("lección|actividad"). @var array<int|string, string> */
+    public array $pastSteps = [];
+
+    /** Clase que ya pasó: teacher que la dio, por hora (vacío = lo acomoda el sistema). @var array<int|string, string> */
+    public array $pastTeachers = [];
 
     public ?int $cancellingId = null;
 
@@ -207,7 +217,7 @@ class AgendaDay extends Component
     public function create(): void
     {
         $this->authorize('manage', Booking::class);
-        $this->reset('search', 'studentId', 'choices', 'slotId', 'modality', 'bookingGroup');
+        $this->reset('search', 'studentId', 'choices', 'slotId', 'modality', 'bookingGroup', 'pastBook', 'pastSteps', 'pastTeachers');
         $this->resetValidation();
         $this->creating = true;
     }
@@ -216,13 +226,13 @@ class AgendaDay extends Component
     {
         $this->authorize('manage', Booking::class);
         $this->studentId = Student::query()->findOrFail($studentId)->id;
-        $this->choices = [];
+        $this->reset('choices', 'pastBook', 'pastSteps', 'pastTeachers');
         unset($this->options);
     }
 
     public function clearStudent(): void
     {
-        $this->reset('studentId', 'choices');
+        $this->reset('studentId', 'choices', 'pastBook', 'pastSteps', 'pastTeachers');
         unset($this->options);
     }
 
@@ -259,11 +269,72 @@ class AgendaDay extends Component
         return Gate::allows('bookDuringClass', Booking::class);
     }
 
+    /**
+     * ¿Se está capturando una clase que ya pasó? Un día anterior o, de hoy, la hora elegida en el calendario (con el
+     * botón "Nueva reservación" de hoy solo salen las horas que faltan).
+     */
+    private function recordsPast(): bool
+    {
+        return Gate::allows('bookPast', Booking::class) && ($this->date < $this->today()->toDateString()
+            || ($this->slotId !== null && $this->date === $this->today()->toDateString()));
+    }
+
+    /** Otro libro: las actividades elegidas eran del anterior. */
+    public function updatedPastBook(): void
+    {
+        $this->pastSteps = [];
+    }
+
+    /**
+     * Datos de las clases que ya pasaron elegidas en "Nueva reservación": por hora, sus actividades y sus teachers.
+     *
+     * @return array{books: array<int, string>, book: string, hours: list<array{slot: ScheduleSlot, steps: array<string, string>, needs_step: bool, by_book: bool, teachers: array<int, string>}>}
+     */
+    private function pastData(AgendaService $agenda): array
+    {
+        $data = ['books' => [], 'book' => '', 'hours' => []];
+        $student = $this->selectedStudent;
+        if ($student === null || $this->choices === [] || ! $this->recordsPast()) {
+            return $data;
+        }
+
+        $school = $this->school();
+        $now = CarbonImmutable::now($school->timezone ?: config('appingles.timezone'));
+        $practices = $agenda->missingSteps($school, $student, presentations: false);
+        $data['books'] = Book::query()->whereKey($practices->pluck('book_id')->unique()->all())->orderBy('level')->pluck('name', 'id')->all();
+        // Empieza en el libro de su siguiente actividad.
+        $data['book'] = isset($data['books'][(int) $this->pastBook]) ? $this->pastBook
+            : (string) (isset($data['books'][$next = $agenda->nextActivity($student)['book_id'] ?? 0]) ? $next : array_key_first($data['books']));
+        $labels = fn (Collection $steps) => $steps->mapWithKeys(fn (array $step) => [$step['lesson_id'].'|'.$step['activity_number'] => $step['label']])->all();
+
+        foreach ($this->choices as $choice) {
+            [$slotId, $kind] = array_pad(explode('|', $choice), 2, '');
+            $slot = ScheduleSlot::query()->find((int) $slotId);
+            $kind = BookingKind::tryFrom($kind);
+            if ($slot === null || $kind === null || CarbonImmutable::parse($this->date.' '.$slot->ends_at, $now->timezone)->isAfter($now)) {
+                continue;
+            }
+            $isPresentation = in_array($kind, PresentationService::KINDS, true);
+            $data['hours'][] = ['slot' => $slot, 'needs_step' => $kind->isPractice() || $isPresentation, 'by_book' => $kind->isPractice(),
+                'steps' => match (true) {
+                    $kind->isPractice() => $labels($practices->where('book_id', (int) $data['book'])),
+                    $isPresentation => $labels($agenda->missingSteps($school, $student, presentations: true)),
+                    default => [],
+                },
+                // El teacher del club ya está definido.
+                'teachers' => $kind->usesClub() ? [] : $agenda->teachersAt($school, $this->day(), $slot->id)];
+        }
+        usort($data['hours'], fn (array $a, array $b) => strcmp((string) $a['slot']->starts_at, (string) $b['slot']->starts_at));
+
+        return $data;
+    }
+
     public function book(AgendaService $agenda): void
     {
         $this->authorize('manage', Booking::class);
         $student = Student::query()->findOrFail($this->studentId);
-        $booked = $this->bookChoices($agenda, $this->school(), $student, $this->day(), byReception: true, duringClass: $this->duringClass());
+        $booked = $this->bookChoices($agenda, $this->school(), $student, $this->day(), byReception: true, duringClass: $this->duringClass(),
+            past: $this->recordsPast() ? ['steps' => $this->pastSteps, 'teachers' => $this->pastTeachers] : null);
 
         if ($booked === null) {
             return;
@@ -907,7 +978,7 @@ class AgendaDay extends Component
     {
         $student = $this->studentId ? Student::query()->find($this->studentId) : null;
 
-        $options = $student ? app(AgendaService::class)->options($this->school(), $student, $this->day(), byReception: true, duringClass: $this->duringClass()) : [];
+        $options = $student ? app(AgendaService::class)->options($this->school(), $student, $this->day(), byReception: true, duringClass: $this->duringClass(), allowPast: $this->recordsPast()) : [];
 
         // Clic en una celda del calendario: solo esa hora; con "Nueva reservación", todas las del día.
         return $this->slotId === null ? $options : array_values(array_filter($options, fn (array $hour) => $hour['slot']->id === $this->slotId));
@@ -958,6 +1029,8 @@ class AgendaDay extends Component
             'otherBookings' => $this->cancellingId && ($cancelling = Booking::query()->find($this->cancellingId)) ? $this->otherBookingsOfTheDay($cancelling) : collect(),
             'daySlots' => $planner->slots($school)->mapWithKeys(fn (ScheduleSlot $slot) => [$slot->id => $slot->range()])->all(),
             'canManage' => auth()->user()->can('manage', Booking::class),
+            'canBookPast' => auth()->user()->can('bookPast', Booking::class),
+            'past' => $this->pastData($agenda),
             'isTeacherView' => $this->ownTeacherId() !== null,
             'canGrade' => auth()->user()->can('grade', KardexEntry::class),
             'canSeeWeights' => auth()->user()->can('viewWeights', Booking::class),
