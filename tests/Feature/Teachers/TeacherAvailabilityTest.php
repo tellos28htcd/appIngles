@@ -3,18 +3,22 @@
 namespace Tests\Feature\Teachers;
 
 use App\Actions\Teachers\AvailabilityPlanner;
+use App\Enums\BookingStatus;
 use App\Enums\HolidayType;
 use App\Enums\TeacherIncidentType;
 use App\Enums\TeacherStatus;
 use App\Livewire\Teachers\AvailabilityPanel;
 use App\Livewire\Teachers\BaseScheduleEditor;
 use App\Livewire\Teachers\TeacherIncidentIndex;
+use App\Models\AvailabilityWeek;
+use App\Models\Booking;
 use App\Models\Classroom;
 use App\Models\Holiday;
 use App\Models\Role;
 use App\Models\ScheduleSlot;
 use App\Models\School;
 use App\Models\Shift;
+use App\Models\Student;
 use App\Models\Teacher;
 use App\Models\TeacherAvailability;
 use App\Models\TeacherIncident;
@@ -456,6 +460,78 @@ class TeacherAvailabilityTest extends TestCase
 
         $previous = Livewire::test(AvailabilityPanel::class)->set('month', '2026-07')->set('week', '2026-07-20');
         $this->assertNotContains('ALFONSO', $previous->viewData('teachers')->pluck('short_name')->all());
+    }
+
+    public function test_regenerating_a_week_uses_the_corrected_hire_dates_and_the_previous_classrooms(): void
+    {
+        $next = $this->monday->addWeek();
+        // Ingresaron "después": la semana se armó sin horas de Dulce.
+        $melissa = $this->teacher('MELISSA', 1, [1 => [9, 10]]);
+        $dulce = $this->teacher('DULCE', 4, [1 => [9, 10]], ['hired_on' => $next->addWeek()->toDateString()]);
+        $this->planner()->generateWeek($this->school, $this->monday);
+        $this->planner()->setClassroom($this->cell($melissa, $this->monday, 9), $this->rooms['3']->id);
+        $this->planner()->generateWeek($this->school, $next);
+        $this->planner()->setClassroom($this->cell($melissa, $next, 9), $this->rooms['5']->id);
+        $kept = $this->cell($melissa, $next, 9)->id;
+        $dulce->update(['hired_on' => '2025-01-01']);
+        $this->assertNull($this->cell($dulce, $next, 9));
+
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN));
+        $page = fn (CarbonImmutable $week) => Livewire::test(AvailabilityPanel::class)->set('month', $week->addDays(3)->format('Y-m'))->set('week', $week->toDateString());
+
+        // Primera semana: no hay anterior, quedan vacías y ya se le puede asignar aula a Dulce.
+        $page($this->monday)->assertSee(__('availability.regenerate'))->call('regenerate')->assertDispatched('toast', type: 'success');
+        $this->assertNull($this->cell($melissa, $this->monday, 9)->classroom_id);
+        $page($this->monday)->call('setClassroom', $this->cell($dulce, $this->monday, 9)->id, $this->rooms['4']->id);
+        $page($this->monday)->call('setClassroom', $this->cell($melissa, $this->monday, 9)->id, $this->rooms['3']->id);
+
+        // La siguiente toma las aulas de la anterior (no la 5 que tenía); la hora conserva su id y no se duplica la semana.
+        $page($next)->call('regenerate')->assertDispatched('toast', type: 'success')->assertSet('confirmingRegeneration', null);
+        $this->assertSame([$this->rooms['3']->id, $this->rooms['4']->id], [$this->cell($melissa, $next, 9)->classroom_id, $this->cell($dulce, $next, 9)->classroom_id]);
+        $this->assertSame($kept, $this->cell($melissa, $next, 9)->id);
+        $this->assertSame(2, AvailabilityWeek::where('school_id', $this->school->id)->count());
+    }
+
+    public function test_regenerating_keeps_the_classroom_of_the_hours_with_students(): void
+    {
+        $next = $this->monday->addWeek();
+        $melissa = $this->teacher('MELISSA', 1, [1 => [9, 10]]);
+        $dulce = $this->teacher('DULCE', 4, [1 => [9]]);
+        $this->planner()->generateWeek($this->school, $this->monday);
+        $this->planner()->setClassroom($this->cell($melissa, $this->monday, 9), $this->rooms['3']->id);
+        $this->planner()->setClassroom($this->cell($melissa, $this->monday, 10), $this->rooms['3']->id);
+        $this->planner()->generateWeek($this->school, $next);
+        // En la siguiente se cambiaron: Dulce tiene la 3 con un alumno y Melissa la 5 y la 6.
+        $this->planner()->setClassroom($this->cell($melissa, $next, 9), $this->rooms['5']->id);
+        $this->planner()->setClassroom($this->cell($melissa, $next, 10), $this->rooms['6']->id);
+        $this->planner()->setClassroom($this->cell($dulce, $next, 9), $this->rooms['3']->id);
+        $booking = Booking::create(['school_id' => $this->school->id, 'student_id' => Student::factory()->create(['school_id' => $this->school->id, 'user_id' => null])->id,
+            'date' => $next->toDateString(), 'schedule_slot_id' => $this->slots[9]->id, 'kind' => 'session', 'modality' => 'in_person', 'status' => BookingStatus::Booked,
+            'teacher_id' => $dulce->id, 'classroom_id' => $this->rooms['3']->id, 'teacher_availability_id' => $this->cell($dulce, $next, 9)->id]);
+
+        $this->planner()->regenerateWeek($this->school, $next);
+
+        $this->assertSame($this->rooms['3']->id, $this->cell($dulce, $next, 9)->classroom_id);
+        $this->assertSame([$dulce->id, $this->rooms['3']->id, $this->cell($dulce, $next, 9)->id, false],
+            [$booking->refresh()->teacher_id, $booking->classroom_id, $booking->teacher_availability_id, $booking->is_waitlist]);
+        // La 3 está ocupada a las 9: Melissa queda sin aula ahí; a las 10 toma la de la semana anterior.
+        $this->assertSame([null, $this->rooms['3']->id], [$this->cell($melissa, $next, 9)->classroom_id, $this->cell($melissa, $next, 10)->classroom_id]);
+    }
+
+    public function test_only_who_arms_the_week_regenerates_it_and_never_another_schools(): void
+    {
+        $melissa = $this->teacher('MELISSA', 1, [1 => [9]]);
+        $this->planner()->generateWeek($this->school, $this->monday);
+        $this->planner()->setClassroom($this->cell($melissa, $this->monday, 9), $this->rooms['3']->id);
+
+        // El administrador de otra escuela, en la misma semana, solo toca la suya.
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN, $this->otherSchool));
+        Livewire::test(AvailabilityPanel::class)->set('month', '2026-07')->set('week', $this->monday->toDateString())->call('regenerate');
+        $this->assertSame($this->rooms['3']->id, $this->cell($melissa, $this->monday, 9)->classroom_id);
+
+        $panel = Livewire::actingAs($this->user(Role::SCHOOL_ADMIN))->test(AvailabilityPanel::class);
+        $this->actingAs($this->user(Role::RECEPTION));
+        $panel->call('regenerate')->assertForbidden();
     }
 
     public function test_panel_permissions_and_isolation(): void

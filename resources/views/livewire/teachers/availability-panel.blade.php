@@ -13,7 +13,24 @@
             <x-ui.button variant="outline" wire:click="previousWeek" aria-label="{{ __('availability.previous_week') }}">‹ {{ __('availability.previous') }}</x-ui.button>
             <x-ui.button variant="outline" wire:click="nextWeek" aria-label="{{ __('availability.next_week') }}">{{ __('availability.next') }} ›</x-ui.button>
         </div>
+        @if ($generated && $canManage)
+            <x-ui.button variant="secondary" class="md:ml-auto" wire:click="$set('confirmingRegeneration', true)">{{ __('availability.regenerate') }}</x-ui.button>
+        @endif
     </section>
+
+    @if ($generated && $canManage)
+        <x-ui.modal wire:model="confirmingRegeneration" :title="__('availability.regenerate_title', ['week' => $weekOptions[$week] ?? ''])">
+            <p class="text-sm text-ink-700">{{ __('availability.regenerate_hint') }}</p>
+            <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-ink-700">
+                <li>{{ __('availability.regenerate_classrooms') }}</li>
+                <li>{{ __('availability.regenerate_kept') }}</li>
+            </ul>
+            <x-slot:footer>
+                <x-ui.button variant="ghost" x-on:click="open = null">{{ __('agenda.actions.close') }}</x-ui.button>
+                <x-ui.button variant="danger" wire:click="regenerate" wire:loading.attr="disabled" wire:target="regenerate">{{ __('availability.regenerate') }}</x-ui.button>
+            </x-slot:footer>
+        </x-ui.modal>
+    @endif
 
     @if (! $generated)
         <x-ui.card>

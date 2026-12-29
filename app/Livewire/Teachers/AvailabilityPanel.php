@@ -36,6 +36,9 @@ class AvailabilityPanel extends Component
     /** Teacher cuyo horario base se edita en la ventana (clic en su nombre). */
     public ?int $editingScheduleTeacherId = null;
 
+    /** Ventana para confirmar "Regenerar semana". */
+    public ?bool $confirmingRegeneration = null;
+
     public function mount(): void
     {
         if (auth()->user()->isPlatformAdmin()) {
@@ -119,6 +122,16 @@ class AvailabilityPanel extends Component
         $planner->generateWeek($this->school(), CarbonImmutable::parse($this->week), auth()->id());
 
         $this->dispatch('toast', type: 'success', message: __('availability.messages.week_generated'));
+    }
+
+    /** Vuelve a armar la semana elegida desde cero (p. ej. se corrigió la fecha de ingreso de un teacher después de armarla). */
+    public function regenerate(AvailabilityPlanner $planner): void
+    {
+        $this->authorize('manage', AvailabilityWeek::class);
+        $planner->regenerateWeek($this->school(), CarbonImmutable::parse($this->week), auth()->id());
+
+        $this->confirmingRegeneration = null;
+        $this->dispatch('toast', type: 'success', message: __('availability.messages.week_regenerated'));
     }
 
     public function setClassroom(int $cellId, ?int $classroomId, AvailabilityPlanner $planner): void

@@ -168,6 +168,34 @@ final class AvailabilityPlanner
         });
     }
 
+    /**
+     * Quita lo armado de la semana y la arma otra vez con los datos de hoy (fecha de ingreso, horario base, incidencias):
+     * las aulas se toman de la última semana armada antes de ella; sin una anterior quedan vacías para asignarlas en el
+     * panel. Las horas que ya tienen alumnos o club conservan su aula, y cada hora que sigue conserva su id.
+     */
+    public function regenerateWeek(School $school, CarbonInterface $monday, ?int $userId = null): void
+    {
+        $monday = self::day($monday)->startOfWeek(CarbonInterface::MONDAY);
+
+        if (! $this->isGenerated($school, $monday)) {
+            $this->generateWeek($school, $monday, $userId);
+
+            return;
+        }
+
+        DB::transaction(function () use ($school, $monday, $userId): void {
+            AvailabilityWeek::withoutGlobalScope('school')->where('school_id', $school->id)
+                ->whereDate('starts_on', $monday->toDateString())->update(['user_id' => $userId]);
+
+            // Los 7 días: también quita las horas de un domingo que ya no se trabaja.
+            foreach (range(0, 6) as $offset) {
+                $day = $monday->addDays($offset);
+                $this->syncDay($school, $day->toDateString(), $this->dayRows($school, $day, fresh: true));
+                app(AgendaService::class)->relocateDay($school, $day, auth()->user());
+            }
+        });
+    }
+
     /** Vuelve a calcular las semanas ya armadas que tocan esas fechas (al guardar o borrar una incidencia). */
     public function rebuildRange(School $school, CarbonInterface $from, CarbonInterface $to): void
     {
@@ -224,11 +252,12 @@ final class AvailabilityPlanner
     }
 
     /**
-     * Celdas que le tocan al día (sin guardarlas).
+     * Celdas que le tocan al día (sin guardarlas). Con $fresh, sin las aulas que ya tenía ese día (salvo las horas con
+     * alumnos o club): se toman de la semana anterior.
      *
      * @return array<string, array<string, mixed>> "teacher|bloque" => valores
      */
-    private function dayRows(School $school, CarbonInterface $date): array
+    private function dayRows(School $school, CarbonInterface $date, bool $fresh = false): array
     {
         $date = self::day($date);
         $day = $date->toDateString();
@@ -237,11 +266,17 @@ final class AvailabilityPlanner
         // Aula de cada hora propia (si estaba ausente, la que tenía guardada).
         $classroomMap = fn (string $date) => (clone $cells)->whereDate('date', $date)->whereNull('covered_teacher_id')->get()
             ->mapWithKeys(fn (TeacherAvailability $cell) => [$cell->teacher_id.'|'.$cell->schedule_slot_id => $cell->classroom_id ?? $cell->held_classroom_id]);
-        $existing = $classroomMap($day);
+        $existing = $fresh ? $this->usedClassrooms($school, $day) : $classroomMap($day);
         // Aulas del mismo día de la última semana armada (aunque no sea la inmediata anterior).
         $lastSameWeekday = (clone $cells)->whereDate('date', '<', $day)
             ->whereRaw('MOD(DATEDIFF(?, `date`), 7) = 0', [$day])->max('date');
         $previous = $lastSameWeekday === null ? collect() : $classroomMap(CarbonImmutable::parse($lastSameWeekday)->toDateString());
+
+        if ($fresh) {
+            // El aula que conserva una hora con alumnos no se le da a otro teacher.
+            $kept = $existing->map(fn (int $classroomId, string $key) => Str::after($key, '|').'|'.$classroomId)->flip();
+            $previous = $previous->reject(fn (?int $classroomId, string $key) => $kept->has(Str::after($key, '|').'|'.$classroomId));
+        }
 
         // Día festivo: sin disponibilidad; las horas quedan ocultas con su aula por si se quita el festivo.
         $isHoliday = Holiday::withoutGlobalScope('school')->where('school_id', $school->id)->covering($day)->exists();
@@ -364,6 +399,22 @@ final class AvailabilityPlanner
         }
 
         return $rows;
+    }
+
+    /**
+     * Aulas del día que no se tocan al regenerar: las de las horas con alumnos reservados o con club.
+     *
+     * @return \Illuminate\Support\Collection<string, int> "teacher|bloque" (el del horario base, aunque lo cubra otro) => aula
+     */
+    private function usedClassrooms(School $school, string $day): \Illuminate\Support\Collection
+    {
+        $booked = Booking::withoutGlobalScope('school')->active()->where('school_id', $school->id)->whereDate('date', $day)->where('is_waitlist', false)
+            ->whereNotNull('teacher_id')->get(['teacher_id', 'schedule_slot_id'])
+            ->mapWithKeys(fn (Booking $booking) => [$booking->teacher_id.'|'.$booking->schedule_slot_id => true]);
+
+        return TeacherAvailability::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $day)->whereNotNull('classroom_id')->get()
+            ->filter(fn (TeacherAvailability $cell) => $cell->club_session_id !== null || $booked->has($cell->teacher_id.'|'.$cell->schedule_slot_id))
+            ->toBase()->mapWithKeys(fn (TeacherAvailability $cell) => [($cell->covered_teacher_id ?? $cell->teacher_id).'|'.$cell->schedule_slot_id => $cell->classroom_id]);
     }
 
     /**

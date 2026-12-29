@@ -15,6 +15,11 @@ return [
     'not_generated_hint' => 'Se arma con el horario base de cada teacher y las aulas de la semana anterior; después ajustas las aulas en el panel.',
     'not_generated_viewer' => 'El administrador de la escuela o el coordinador académico la arma.',
     'generate' => 'Armar semana',
+    'regenerate' => 'Regenerar semana',
+    'regenerate_title' => 'Regenerar la semana :week',
+    'regenerate_hint' => 'Se borra lo armado de esta semana y se arma otra vez con las fechas de ingreso, los horarios base y las incidencias de hoy.',
+    'regenerate_classrooms' => 'Las aulas se toman de la semana armada anterior. Si no hay una, quedan vacías para que las asignes.',
+    'regenerate_kept' => 'Las horas que ya tienen alumnos o club conservan su aula.',
     'no_teachers' => 'No hay teachers en el panel',
     'no_teachers_hint' => 'Asigna a cada teacher su número de panel y su horario base en Teachers.',
     'classroom' => 'Aula',
@@ -100,6 +105,7 @@ return [
 
     'messages' => [
         'week_generated' => 'Semana armada. Revisa y ajusta las aulas.',
+        'week_regenerated' => 'Semana regenerada. Revisa y ajusta las aulas.',
         'schedule_saved' => 'Horario guardado. Las semanas armadas desde hoy se actualizaron.',
         'incident_saved' => 'Incidencia guardada. El panel se actualizó.',
         'incident_deleted' => 'Incidencia eliminada. El panel se actualizó.',
