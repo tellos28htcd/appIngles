@@ -1176,6 +1176,67 @@ class AgendaTest extends TestCase
         $this->assertCount(2, app(AgendaService::class)->roomChoices($booking));
     }
 
+    public function test_students_only_go_to_a_teacher_trained_in_their_modality(): void
+    {
+        $this->school->update(['session_capacity' => 5, 'online_capacity' => 3, 'books_without_classroom' => true]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        $melissa->update(['trained_online' => false]);
+        $dulce->update(['trained_in_person' => false]);
+        $this->actingAs($this->user(Role::RECEPTION));
+        $books = function (string $modality, string $toast = 'success', string $kind = 'session'): Booking {
+            $this->receptionBooks($student = $this->student(), 9, $kind, $modality)->assertDispatched('toast', type: $toast);
+
+            return Booking::where('student_id', $student->id)->sole();
+        };
+
+        // El calendario cuenta los lugares de cada teacher en su modalidad.
+        $days = app(AvailabilityPlanner::class)->days($this->school, CarbonImmutable::parse(self::MONDAY));
+        $nine = fn () => app(AgendaService::class)->weekAvailability($this->school, $days)[self::MONDAY.'|'.$this->slots[9]->id];
+        $this->assertSame([5, 5, 3, 3], [$nine()['session']['free'], $nine()['session']['capacity'], $nine()['online']['free'], $nine()['online']['capacity']]);
+
+        // Presenciales con Melissa y en línea con Dulce, aunque las cargas queden disparejas.
+        foreach (range(1, 4) as $time) {
+            $inPerson = $books('in_person');
+            $this->assertSame($melissa->id, $inPerson->teacher_id);
+        }
+        foreach (range(1, 3) as $time) {
+            $this->assertSame($dulce->id, $books('online')->teacher_id);
+        }
+        $this->assertSame([1, 0], [$nine()['session']['free'], $nine()['online']['free']]);
+        // Recepción tampoco lo puede pasar a mano con Dulce.
+        $this->assertSame([$this->rooms[0]->id], array_keys(app(AgendaService::class)->roomChoices($inPerson)));
+        // Queda lugar con Melissa, pero no está capacitada en línea: a la lista de espera.
+        $waiting = $books('online', 'warning');
+        $this->assertTrue($waiting->is_waitlist);
+
+        // Capacitada en las dos (y sin presenciales de más), su aula puede ser híbrida.
+        Booking::where('teacher_id', $melissa->id)->where('id', '!=', $inPerson->id)->update(['status' => BookingStatus::Cancelled]);
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 08:00', 'America/Mexico_City'));
+        $this->artisan('agenda:rebalance')->assertSuccessful();
+        $this->assertTrue($waiting->refresh()->is_waitlist);
+        $melissa->update(['trained_online' => true]);
+        $this->artisan('agenda:rebalance')->assertSuccessful();
+        $this->assertSame([false, $melissa->id], [$waiting->refresh()->is_waitlist, $waiting->teacher_id]);
+
+        // Nadie capacitado presencial: la mentoría especial tampoco tiene aula.
+        $melissa->update(['trained_in_person' => false]);
+        $this->receptionBooks($last = $this->student(), 10, 'mentoring')->assertDispatched('toast', type: 'error');
+        $this->assertFalse(Booking::where('student_id', $last->id)->exists());
+    }
+
+    public function test_switching_off_the_training_keeps_the_bookings_and_the_minute_review_moves_them(): void
+    {
+        $this->school->update(['session_capacity' => 5]);
+        [$melissa, $dulce] = [Teacher::where('short_name', 'MELISSA')->sole(), Teacher::where('short_name', 'DULCE')->sole()];
+        $booking = $this->seat($this->student(), $melissa, 1);
+        $melissa->update(['trained_in_person' => false]);
+        $this->assertSame([$melissa->id, false], [$booking->refresh()->teacher_id, $booking->is_waitlist]);
+
+        $this->travelTo(CarbonImmutable::parse(self::MONDAY.' 08:00', 'America/Mexico_City'));
+        $this->artisan('agenda:rebalance')->assertSuccessful();
+        $this->assertSame([$dulce->id, false], [$booking->refresh()->teacher_id, $booking->is_waitlist]);
+    }
+
     /** Alumno que lleva calificadas las actividades anteriores de la primera lección. */
     private function studentAt(int $activity): Student
     {

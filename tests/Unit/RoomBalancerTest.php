@@ -95,6 +95,32 @@ class RoomBalancerTest extends TestCase
         $this->assertCount(3, RoomBalancer::itemsIn($items, '2'));
     }
 
+    public function test_only_trained_teachers_take_each_modality(): void
+    {
+        $training = fn (bool $inPerson, bool $online) => ['online_capacity' => 3, 'trained_in_person' => $inPerson, 'trained_online' => $online];
+        $rooms = ['p' => [...$this->room(1), ...$training(true, false)], 'o' => [...$this->room(2), ...$training(false, true)], 'n' => [...$this->room(3), ...$training(false, false)],
+            'b' => [...$this->room(4), ...$training(true, true)], 'v' => [...$this->room(5, 5, 'virtual'), ...$training(true, false)]];
+        [$inPerson, $online] = [$this->item('', 5), $this->item('', 5, online: true)];
+        $seats = fn (array $items, array $item) => array_map(fn (string $key) => RoomBalancer::seatsFor($rooms, $items, $key, $item), ['p', 'o', 'n', 'b', 'v']);
+
+        $this->assertSame([5, 0, 0, 5], array_slice($seats([], $inPerson), 0, 4));
+        $this->assertSame([0, 3, 0, 3, 0], $seats([], $online));
+        // Híbrida: solo con el capacitado en las dos.
+        $mixed = [$this->item('p', 5), $this->item('o', 5, online: true), $this->item('b', 5)];
+        $this->assertSame([0, 2, 0, 2, 0], $seats($mixed, $online));
+        // Se le apagó En línea con uno en línea ya reservado: no entra nadie más, tampoco presencial.
+        $this->assertSame(0, RoomBalancer::seatsFor($rooms, [$this->item('p', 5, online: true)], 'p', $inPerson));
+
+        // El balanceo corrige lo que ya estaba (de uno en uno), sin mandar a nadie con quien no está capacitado.
+        $items = [$this->item('n', 5), $this->item('n', 5), $this->item('p', 5, online: true), $this->item('b', 5), $this->item('b', 5)];
+        $this->assertSame(3, RoomBalancer::untrained($rooms, $items));
+        foreach (RoomBalancer::rebalance($rooms, $items) as $id => $room) {
+            $items[$id]['room'] = $room;
+        }
+        $this->assertSame(0, RoomBalancer::untrained($rooms, $items));
+        $this->assertSame('o', $items[2]['room']);
+    }
+
     public function test_moving_the_in_person_student_turns_the_hybrid_room_into_an_online_one_with_a_seat(): void
     {
         // Aula a: 4 presenciales; aula b: 2 en línea y 1 presencial. Solo en línea caben 3.

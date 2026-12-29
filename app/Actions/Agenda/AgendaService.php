@@ -177,7 +177,7 @@ final class AgendaService
         $cells = TeacherAvailability::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
             ->where('schedule_slot_id', $slot->id)->where('is_absent', false)->whereNotNull('classroom_id')
             ->whereNull('club_session_id')->whereNull('coordinator_session_id')
-            ->with(['teacher:id,is_waitlist,short_name,first_name', 'classroom:id,name,capacity,is_virtual,is_club_room,allows_practice'])->get();
+            ->with(['teacher:id,is_waitlist,trained_in_person,trained_online,short_name,first_name', 'classroom:id,name,capacity,is_virtual,is_club_room,allows_practice'])->get();
 
         return $this->withoutEvaluatingCoordinators($school, $cells, $date->toDateString(), $date->toDateString());
     }
@@ -192,7 +192,7 @@ final class AgendaService
     {
         $cells = TeacherAvailability::withoutGlobalScope('school')->where('school_id', $school->id)->whereDate('date', $date->toDateString())
             ->where('is_absent', false)->whereNotNull('classroom_id')->whereNull('club_session_id')->whereNull('coordinator_session_id')
-            ->with(['teacher:id,is_waitlist,short_name,first_name', 'classroom:id,name,capacity,is_virtual,is_club_room,allows_practice'])->get();
+            ->with(['teacher:id,is_waitlist,trained_in_person,trained_online,short_name,first_name', 'classroom:id,name,capacity,is_virtual,is_club_room,allows_practice'])->get();
         $cells = $this->withoutEvaluatingCoordinators($school, $cells, $date->toDateString(), $date->toDateString());
         $virtual = $cells->filter(fn (TeacherAvailability $cell) => $cell->classroom?->is_virtual && ! $cell->teacher?->is_waitlist);
 
@@ -328,7 +328,7 @@ final class AgendaService
             return $assigned->teacher_id;
         }
 
-        $cells = $this->physicalCells($cells)->reject(fn (TeacherAvailability $cell) => in_array($cell->teacher_id, $excludedTeacherIds, true));
+        $cells = $this->physicalCells($cells)->reject(fn (TeacherAvailability $cell) => ! $cell->teacher?->trained_online || in_array($cell->teacher_id, $excludedTeacherIds, true));
 
         $online = Booking::withoutGlobalScope('school')->active()->where('school_id', $school->id)->whereDate('date', $date->toDateString())
             ->where('schedule_slot_id', $slot->id)->where('modality', ClubModality::Online)->whereNotNull('teacher_id')
@@ -362,15 +362,16 @@ final class AgendaService
                 // Sin presenciales, el aula es una sesión en línea: su cupo en línea de Mi Instituto.
                 'online_capacity' => (int) $school->online_capacity,
                 'pronunciation_capacity' => $school->pronunciation_capacity, 'group_limit' => $school->hybrid_rooms_per_hour,
-                'mentoring_capacity' => $school->mentoring_activity_capacity];
+                'mentoring_capacity' => $school->mentoring_activity_capacity, ...$this->trainingOf($cell->teacher)];
         }
 
         // Aulas virtuales: solo las que tienen un teacher programado en esa aula en la disponibilidad; él la atiende.
         foreach ($this->practiceVirtualRooms($school, $date, $slot, $all) as $room) {
-            $rooms['v'.$room->id] = ['group' => 'virtual', 'capacity' => $this->virtualCapacity($school, $room), 'teacher_id' => $all->firstWhere('classroom_id', $room->id)?->teacher_id,
+            $teacher = $all->firstWhere('classroom_id', $room->id)?->teacher;
+            $rooms['v'.$room->id] = ['group' => 'virtual', 'capacity' => $this->virtualCapacity($school, $room), 'teacher_id' => $teacher?->id,
                 'cell_id' => null, 'classroom_id' => $room->id, 'label' => __('agenda.virtual_classroom', ['name' => $room->name]),
                 'pronunciation_capacity' => $school->pronunciation_capacity, 'group_limit' => $school->virtual_rooms_per_hour,
-                'mentoring_capacity' => $school->mentoring_activity_capacity];
+                'mentoring_capacity' => $school->mentoring_activity_capacity, ...$this->trainingOf($teacher)];
         }
 
         $excluded = DB::table('student_excluded_teachers')->whereIn('student_id', $bookings->pluck('student_id')->unique()->all())->get()
@@ -382,6 +383,12 @@ final class AgendaService
         }
 
         return ['rooms' => $rooms, 'items' => $items, 'bookings' => $bookings->keyBy('id')];
+    }
+
+    /** Capacitación del teacher de un aula para el acomodo (sin teacher, sí). @return array{trained_in_person: bool, trained_online: bool} */
+    private function trainingOf(?Teacher $teacher): array
+    {
+        return ['trained_in_person' => $teacher->trained_in_person ?? true, 'trained_online' => $teacher->trained_online ?? true];
     }
 
     /**
@@ -967,7 +974,7 @@ final class AgendaService
         $to = end($days)->toDateString();
         $cells = TeacherAvailability::withoutGlobalScope('school')->where('school_id', $school->id)->whereBetween('date', [$from, $to])
             ->where('is_absent', false)->whereNotNull('classroom_id')->whereNull('club_session_id')->whereNull('coordinator_session_id')
-            ->with(['teacher:id,is_waitlist', 'classroom:id,capacity,is_virtual,is_club_room,allows_practice'])->get();
+            ->with(['teacher:id,is_waitlist,trained_in_person,trained_online', 'classroom:id,capacity,is_virtual,is_club_room,allows_practice'])->get();
         $cells = $this->withoutEvaluatingCoordinators($school, $cells, $from, $to);
         $bookings = Booking::withoutGlobalScope('school')->where('school_id', $school->id)->whereBetween('date', [$from, $to])->active()
             ->get(['id', 'date', 'schedule_slot_id', 'kind', 'modality', 'teacher_availability_id', 'club_session_id', 'is_waitlist']);
@@ -980,9 +987,14 @@ final class AgendaService
         $exclusiveCells = $placed->filter(fn (Booking $booking) => $booking->kind->isExclusive() || $booking->kind->ownsRoom())->pluck('teacher_availability_id')->filter()->all();
         // Lugares de un aula física: su cupo; si ya es híbrida (con alumnos en línea), hasta su total de Mi Instituto; con presentación 1 a 1,
         // mentoría especial o entrega de material, ninguno para práctica.
-        $cellFree = fn (TeacherAvailability $cell) => in_array($cell->id, $exclusiveCells, true) ? 0 : max(0, ($onlinePerCell[$cell->id] ?? 0) > 0
+        // Con alumnos en línea, su teacher debe estar capacitado en las dos modalidades.
+        $cellFree = fn (TeacherAvailability $cell) => in_array($cell->id, $exclusiveCells, true) || (($onlinePerCell[$cell->id] ?? 0) > 0 && ! $cell->teacher?->trained_online) ? 0 : max(0, ($onlinePerCell[$cell->id] ?? 0) > 0
             ? min($this->hybridCapacity($school), $this->cellCapacity($school, $cell)) - ($perCell[$cell->id] ?? 0)
             : $this->cellCapacity($school, $cell) - ($perCell[$cell->id] ?? 0));
+        // Aula física de un teacher capacitado solo en línea: los de una sesión en línea.
+        $onlineCapacity = fn (TeacherAvailability $cell) => min(max((int) $school->online_capacity, (int) ($school->hybrid_max_online ?? RoomBalancer::HYBRID_MAX_ONLINE)), $this->cellCapacity($school, $cell));
+        $onlineFree = fn (TeacherAvailability $cell) => in_array($cell->id, $exclusiveCells, true) || ($perCell[$cell->id] ?? 0) > ($onlinePerCell[$cell->id] ?? 0) ? 0
+            : max(0, $onlineCapacity($cell) - ($perCell[$cell->id] ?? 0));
         $perClub = $placed->whereNotNull('club_session_id')->countBy('club_session_id');
         $key = fn ($model) => $model->date->toDateString().'|'.$model->schedule_slot_id;
         $bookingsAt = $bookings->groupBy($key);
@@ -993,11 +1005,13 @@ final class AgendaService
         foreach ($cells->groupBy($key)->keys()->merge($clubsAt->keys())->merge($bookingsAt->keys())->unique() as $at) {
             [$date, $slotId] = explode('|', $at);
             $group = $cells->filter(fn (TeacherAvailability $cell) => $key($cell) === $at);
-            $rooms = $this->physicalCells($group);
+            // Cada lugar cuenta solo con un teacher capacitado en esa modalidad.
+            [$rooms, $others] = $this->physicalCells($group)->partition(fn (TeacherAvailability $cell) => (bool) $cell->teacher?->trained_in_person);
+            $onlineRooms = $others->filter(fn (TeacherAvailability $cell) => (bool) $cell->teacher?->trained_online);
             $here = $bookingsAt->get($at, collect());
             $capacity = $rooms->sum(fn (TeacherAvailability $cell) => $this->cellCapacity($school, $cell));
             $online = isset($slots[$slotId])
-                ? $this->practiceVirtualRooms($school, CarbonImmutable::parse($date), $slots[$slotId], $group)->sum(fn (Classroom $room) => $this->virtualCapacity($school, $room))
+                ? $this->practiceVirtualRooms($school, CarbonImmutable::parse($date), $slots[$slotId], $group->filter(fn (TeacherAvailability $cell) => (bool) $cell->teacher?->trained_online))->sum(fn (Classroom $room) => $this->virtualCapacity($school, $room))
                 : 0;
             $sessions = $here->filter(fn (Booking $booking) => $booking->kind->usesPracticeRoom() && ! $booking->is_waitlist);
             // Aulas virtuales: solo los de en línea sin aula del panel (los híbridos ocupan lugar en el aula del teacher).
@@ -1010,7 +1024,7 @@ final class AgendaService
                     'in_person' => $sessions->filter(fn (Booking $booking) => $booking->modality === ClubModality::InPerson)->count(),
                     'online' => $sessions->filter(fn (Booking $booking) => $booking->modality === ClubModality::Online)->count(),
                 ],
-                'online' => ['free' => max(0, $online - $onlineTaken), 'capacity' => $online],
+                'online' => ['free' => (int) (max(0, $online - $onlineTaken) + $onlineRooms->sum($onlineFree)), 'capacity' => (int) ($online + $onlineRooms->sum($onlineCapacity))],
                 'waitlist' => $this->waitlistAllowed($school, $group),
                 'waiting' => $here->filter(fn (Booking $booking) => $booking->is_waitlist)->count(),
                 'booked' => $here->count(),

@@ -80,6 +80,11 @@ class TeacherForm extends Form
 
     public bool $is_waitlist = false;
 
+    /** Capacitado para clase presencial y en línea: la Agenda solo le asigna alumnos de esa modalidad (híbrida, las dos). */
+    public bool $trained_in_person = true;
+
+    public bool $trained_online = true;
+
     /** Cargo adicional: slug del rol (vacío = solo Teacher). */
     public string $additional_role = '';
 
@@ -107,6 +112,8 @@ class TeacherForm extends Form
             'short_name' => (string) $teacher->short_name,
             'panel_number' => $teacher->panel_number,
             'is_waitlist' => (bool) $teacher->is_waitlist,
+            'trained_in_person' => (bool) $teacher->trained_in_person,
+            'trained_online' => (bool) $teacher->trained_online,
             'additional_role' => (string) $teacher->additionalRole()?->slug,
         ]);
     }
@@ -187,6 +194,8 @@ class TeacherForm extends Form
             'short_name' => ['nullable', 'string', 'max:20'],
             'panel_number' => ['nullable', 'integer', 'min:1', 'max:99', Rule::unique('teachers', 'panel_number')->where('school_id', $this->school_id)->ignore($this->teacher)],
             'is_waitlist' => ['boolean'],
+            'trained_in_person' => ['boolean'],
+            'trained_online' => ['boolean'],
         ];
     }
 

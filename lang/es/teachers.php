@@ -84,6 +84,10 @@ return [
         'panel_number_hint' => 'Orden de su columna (1, 2, 3…). Vacío = no aparece.',
         'is_waitlist' => 'Es Lista de espera',
         'is_waitlist_hint' => 'Columna para alumnos en espera: no cuenta para límites de horas.',
+        'trained_in_person' => 'Capacitado Presencial',
+        'trained_in_person_hint' => 'La Agenda le asigna alumnos presenciales. Para un aula híbrida debe tener también En línea.',
+        'trained_online' => 'Capacitado en línea',
+        'trained_online_hint' => 'La Agenda le asigna alumnos en línea. Para un aula híbrida debe tener también Presencial.',
     ],
 
     'actions' => [

@@ -9,6 +9,7 @@ Editan: Administrador de escuela y Coordinador académico. Consulta: quien tenga
 ## Ficha del teacher
 - **Nombre corto** (MELISSA…) y **número de panel** (orden de su columna, único por escuela). Sin número no aparece en el panel.
 - **Lista de espera**: teacher especial (alumnos en espera de lugar); usa el aula 9 y no cuenta para límites de horas.
+- **Capacitado Presencial** y **Capacitado en línea** (28-dic-2026): la Agenda solo le asigna alumnos de esa modalidad; ver docs/modulos/agenda.md.
 - Estatus nuevo **Inactivo** (no trabaja por ahora en la escuela; no aparece en el panel).
 - El correo es opcional: sin correo no tiene usuario; al capturarlo se crea y recibe la invitación.
 

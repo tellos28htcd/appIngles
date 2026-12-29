@@ -9,7 +9,8 @@ namespace App\Support;
  * Trabaja con arreglos simples (no consulta la base):
  * - Aula: ['group' => 'physical'|'virtual', 'capacity' => int, 'teacher_id' => ?int], y opcionales 'hybrid_capacity',
  *   'hybrid_max_online' (Mi Instituto; sin ellos, HYBRID_CAPACITY y HYBRID_MAX_ONLINE), 'online_capacity',
- *   'pronunciation_capacity', 'mentoring_capacity' y 'group_limit' (null = sin máximo).
+ *   'pronunciation_capacity', 'mentoring_capacity' y 'group_limit' (null = sin máximo),
+ *   'trained_in_person' y 'trained_online' (capacitación de su teacher; sin ellos, sí).
  * - Alumno (reservación): ['room' => ?string, 'weight' => int, 'online' => bool,
  *   'movable' => bool, 'excluded' => list<int>] y opcionales 'pronunciation' => bool y 'mentoring' => bool (actividad M).
  *
@@ -25,6 +26,9 @@ namespace App\Support;
  *   ('mentoring_capacity') en un aula, y aulas de cada grupo
  *   con alumnos en línea a la misma hora ('group_limit'). Si una hora ya los pasaba, ningún movimiento la empeora y el
  *   balanceo la corrige primero.
+ * - Capacitación del teacher (untrained): presenciales solo con uno capacitado presencial, en línea solo con uno capacitado en
+ *   línea y un aula híbrida con uno capacitado en las dos. Quien ya estaba no se saca, pero nadie más entra y el balanceo lo
+ *   corrige antes que nada.
  * - Con un alumno 'exclusive', nadie más.
  * - Con un alumno 'only' (mentoría especial, entrega de material o presentación 1 a 1), solo alumnos de ese mismo tipo, hasta 'only_capacity'.
  */
@@ -129,7 +133,36 @@ final class RoomBalancer
     }
 
     /**
-     * ¿El alumno puede entrar a esa aula sin pasar los máximos de Mi Instituto? (No revisa el cupo: eso es fits.)
+     * Alumnos en aulas cuyo teacher no está capacitado para las modalidades que tiene ahí (en una híbrida, las dos).
+     *
+     * @param  array<string, array<string, mixed>>  $rooms
+     * @param  array<int|string, array<string, mixed>>  $items
+     */
+    public static function untrained(array $rooms, array $items): int
+    {
+        $total = 0;
+
+        foreach ($rooms as $key => $room) {
+            $trainedInPerson = $room['trained_in_person'] ?? true;
+            $trainedOnline = $room['trained_online'] ?? true;
+
+            if ($trainedInPerson && $trainedOnline) {
+                continue;
+            }
+
+            $inRoom = self::itemsIn($items, (string) $key);
+            $online = $room['group'] === 'virtual' ? count($inRoom) : count(array_filter($inRoom, fn (array $item) => $item['online']));
+
+            if (($online > 0 && ! $trainedOnline) || (count($inRoom) > $online && ! $trainedInPerson)) {
+                $total += count($inRoom);
+            }
+        }
+
+        return $total;
+    }
+
+    /**
+     * ¿El alumno puede entrar a esa aula sin pasar los máximos de Mi Instituto y con un teacher capacitado? (No revisa el cupo: eso es fits.)
      *
      * @param  array<string, array<string, mixed>>  $rooms  todas las aulas de la hora
      * @param  array<int|string, array<string, mixed>>  $items
@@ -137,7 +170,9 @@ final class RoomBalancer
      */
     public static function withinLimits(array $rooms, array $items, string $key, array $item): bool
     {
-        return self::excess($rooms, [...$items, [...$item, 'room' => $key]]) <= self::excess($rooms, $items);
+        $after = [...$items, [...$item, 'room' => $key]];
+
+        return self::excess($rooms, $after) <= self::excess($rooms, $items) && self::untrained($rooms, $after) <= self::untrained($rooms, $items);
     }
 
     /**
@@ -386,12 +421,13 @@ final class RoomBalancer
         $hybrids = self::hybridCount($rooms, $items);
         $best = null;
         $excess = self::excess($rooms, $items);
-        $bestScore = [0, 0, 0];
+        $untrained = self::untrained($rooms, $items);
+        $bestScore = [0, 0, 0, 0];
 
         foreach (self::moves($rooms, $items) as $changes) {
             $after = self::apply($items, $changes);
-            // Primero lo que corrige los máximos de Mi Instituto; luego cargas más parejas; con las mismas, menos aulas híbridas.
-            $score = [$excess - self::excess($rooms, $after), $squares - self::squares(self::loads($rooms, $after)), $hybrids - self::hybridCount($rooms, $after)];
+            // Primero los teachers capacitados y lo que corrige los máximos de Mi Instituto; luego cargas más parejas; con las mismas, menos aulas híbridas.
+            $score = [$untrained - self::untrained($rooms, $after), $excess - self::excess($rooms, $after), $squares - self::squares(self::loads($rooms, $after)), $hybrids - self::hybridCount($rooms, $after)];
 
             // Equilibrar no abre un aula virtual vacía.
             if ($score > $bestScore && ! self::opensVirtual($rooms, $items, $changes) && self::valid($rooms, $after, $changes, $items)) {
@@ -466,7 +502,7 @@ final class RoomBalancer
     }
 
     /**
-     * ¿Siguen cabiendo las aulas que tocó el movimiento, sin pasarse más de los máximos de Mi Instituto?
+     * ¿Siguen cabiendo las aulas que tocó el movimiento, sin pasarse más de los máximos de Mi Instituto ni usar un teacher sin capacitar?
      *
      * @param  array<string, array<string, mixed>>  $rooms
      * @param  array<int|string, array<string, mixed>>  $after
@@ -483,7 +519,7 @@ final class RoomBalancer
             }
         }
 
-        return self::excess($rooms, $after) <= self::excess($rooms, $before);
+        return self::excess($rooms, $after) <= self::excess($rooms, $before) && self::untrained($rooms, $after) <= self::untrained($rooms, $before);
     }
 
     /** @param  array<string, int>  $loads */

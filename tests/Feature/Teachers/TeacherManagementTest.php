@@ -82,6 +82,22 @@ class TeacherManagementTest extends TestCase
         Notification::assertSentTo($user, UserInvitation::class);
     }
 
+    public function test_the_training_switches_start_on_and_are_saved(): void
+    {
+        Notification::fake();
+        $this->actingAs($this->user(Role::SCHOOL_ADMIN, $this->schoolA));
+
+        $this->fillTeacher(Livewire::test(TeacherEditor::class))->assertSee('Capacitado Presencial')->assertSee('Capacitado en línea')
+            ->assertSet('form.trained_in_person', true)->assertSet('form.trained_online', true)
+            ->set('form.trained_online', false)->call('save')->assertHasNoErrors();
+        $teacher = Teacher::sole();
+        $this->assertSame([true, false], [$teacher->trained_in_person, $teacher->trained_online]);
+
+        Livewire::test(TeacherEditor::class, ['teacher' => $teacher])->assertSet('form.trained_online', false)
+            ->set('form.trained_online', true)->set('form.trained_in_person', false)->call('save')->assertHasNoErrors();
+        $this->assertSame([false, true], [$teacher->refresh()->trained_in_person, $teacher->trained_online]);
+    }
+
     public function test_teacher_without_email_has_no_access_until_one_is_captured(): void
     {
         Notification::fake();

@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
     'school_id', 'user_id',
     'first_name', 'last_name', 'second_last_name', 'curp', 'rfc', 'photo_path',
     'street', 'exterior_number', 'interior_number', 'neighborhood', 'postal_code', 'state_id', 'municipality_id',
-    'short_name', 'panel_number', 'is_waitlist',
+    'short_name', 'panel_number', 'is_waitlist', 'trained_in_person', 'trained_online',
     'contract_type', 'weekly_hours', 'status', 'hired_on', 'terminated_on',
 ])]
 class Teacher extends Model
@@ -30,6 +30,9 @@ class Teacher extends Model
 
     /** Roles que un teacher puede tener como cargo adicional (sigue dando clases). */
     public const ADDITIONAL_ROLES = [Role::ACADEMIC_COORDINATOR, Role::MENTOR];
+
+    /** Valores iniciales (los mismos de la base): capacitado en las dos modalidades. */
+    protected $attributes = ['trained_in_person' => true, 'trained_online' => true];
 
     /** Cargo adicional: el rol de su usuario, si es uno de ADDITIONAL_ROLES. */
     public function additionalRole(): ?Role
@@ -49,6 +52,8 @@ class Teacher extends Model
             'terminated_on' => 'date',
             'panel_number' => 'integer',
             'is_waitlist' => 'boolean',
+            'trained_in_person' => 'boolean',
+            'trained_online' => 'boolean',
         ];
     }
 

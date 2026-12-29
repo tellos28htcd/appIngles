@@ -103,6 +103,8 @@
                 <div class="md:pt-7">
                     <x-ui.toggle name="form.is_waitlist" :label="__('teachers.fields.is_waitlist')" :description="__('teachers.fields.is_waitlist_hint')" wire:model="form.is_waitlist" />
                 </div>
+                <x-ui.toggle name="form.trained_in_person" :label="__('teachers.fields.trained_in_person')" :description="__('teachers.fields.trained_in_person_hint')" wire:model="form.trained_in_person" />
+                <x-ui.toggle name="form.trained_online" :label="__('teachers.fields.trained_online')" :description="__('teachers.fields.trained_online_hint')" wire:model="form.trained_online" />
             </div>
             @if ($editing)
                 <a href="{{ route('teachers.schedule', $form->teacher) }}" wire:navigate
