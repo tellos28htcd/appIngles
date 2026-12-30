@@ -37,6 +37,7 @@ use RuntimeException;
  * - Alumno por nombre (sin acentos ni mayúsculas); si no existe se da de alta con la matrícula que sigue.
  * - Asistencia: 1 asistió, 2 y 0 cancelada (0 con el motivo "No se presentó"). Desde $cutoff la clase aún no pasaba:
  *   el 1 entra como Reservada.
+ * - Si el alumno ya tenía clase en el sistema a esa hora, se queda solo la del sistema; la calificación del Excel pasa a ella.
  * - La misma actividad calificada en varias clases se guarda todas las veces (kardex_entries.attempt).
  * - "RESERVADO PARA ACTIVIDAD" va a Horas Coordinador (actividades de teachers), no a la Agenda.
  */
@@ -297,9 +298,12 @@ final class ImportAgendaHistory
         $noShow = $reasons['No se presentó'] ?? null;
         $notice = $reasons['Aviso para cancelar'] ?? null;
         $done = array_flip(DB::table('bookings')->where('school_id', $schoolId)->whereNotNull('import_ref')->pluck('import_ref')->all());
-        // Lo que ya estaba en el sistema (para avisar de las clases a la misma hora).
-        $busy = $scoped(Booking::class)->whereNull('import_ref')->active()->get(['student_id', 'date', 'schedule_slot_id'])
-            ->mapWithKeys(fn (Booking $booking) => [$booking->student_id.'|'.$booking->date->toDateString().'|'.$booking->schedule_slot_id => true])->all();
+        $doneEntries = array_flip(DB::table('kardex_entries')->where('school_id', $schoolId)->whereNotNull('import_ref')->pluck('import_ref')->all());
+        // Lo que ya estaba en el sistema, aunque esté cancelado; con varias a la misma hora, primero la que no se canceló.
+        $existing = [];
+        foreach ($scoped(Booking::class)->whereNull('import_ref')->orderByRaw('status = ?', [BookingStatus::Cancelled->value])->orderBy('id')->get(['id', 'student_id', 'date', 'schedule_slot_id']) as $booking) {
+            $existing[$booking->student_id.'|'.$booking->date->toDateString().'|'.$booking->schedule_slot_id] ??= $booking->id;
+        }
         $cells = $scoped(TeacherAvailability::class)->where('date', '>=', substr($cutoff, 0, 10))->where('is_absent', false)->whereNotNull('classroom_id')
             ->whereNull('club_session_id')->whereNull('coordinator_session_id')->with('classroom:id,is_virtual')->get()
             ->keyBy(fn (TeacherAvailability $cell) => $cell->teacher_id.'|'.$cell->date->toDateString().'|'.$cell->schedule_slot_id);
@@ -313,7 +317,7 @@ final class ImportAgendaHistory
         foreach (array_chunk($classes, self::CHUNK, true) as $chunk) {
             $bookings = $entries = [];
             foreach ($chunk as $ref => $row) {
-                if (isset($done[$ref])) {
+                if (isset($done[$ref]) || isset($doneEntries[$ref])) {
                     $this->count('ya importadas');
 
                     continue;
@@ -327,14 +331,7 @@ final class ImportAgendaHistory
                     $isUpcoming => BookingStatus::Booked,
                     default => BookingStatus::Attended,
                 };
-                if ($status !== BookingStatus::Cancelled && isset($busy[$studentId.'|'.$row['date'].'|'.$row['slot_id']])) {
-                    if ($isUpcoming) {
-                        $this->skip('Próxima clase que ya estaba reservada en el sistema', $row['number'], $row);
-
-                        continue;
-                    }
-                    $this->warn('Adicional: ya tenía otra clase en el sistema a esa hora', $row['number'], $row);
-                }
+                $existingId = $existing[$studentId.'|'.$row['date'].'|'.$row['slot_id']] ?? null;
 
                 $notes = [$row['note']];
                 [$kind, $clubCode] = $this->kindOf($row);
@@ -368,11 +365,19 @@ final class ImportAgendaHistory
                         $entries[$ref] = ['school_id' => $schoolId, 'student_id' => $studentId, 'kind' => ($hasPractice ? BookingKind::Session : BookingKind::Club)->value,
                             'book_id' => $hasPractice ? $bookId : null, 'lesson_id' => $hasPractice ? $lessonId : null, 'activity_number' => $hasPractice ? $activity : null,
                             'attempt' => $attempt, 'sort_order' => $practice?->sort_order, 'points' => $practice?->points, 'club_code' => $hasPractice ? null : $clubCode,
-                            'grade_id' => $gradeId, 'teacher_id' => $teacherId, 'session_date' => $row['date'], 'created_at' => $now, 'updated_at' => $now];
+                            'grade_id' => $gradeId, 'teacher_id' => $teacherId, 'session_date' => $row['date'], 'booking_id' => $existingId, 'import_ref' => $ref, 'created_at' => $now, 'updated_at' => $now];
                     } else {
-                        $notes[] = 'Calificación en el Excel: '.$row['grade'];
+                        $notes[] = $gradeNote = 'Calificación en el Excel: '.$row['grade'];
+                        $existingId !== null && DB::table('bookings')->where('id', $existingId)->whereNull('history_note')->update(['history_note' => $gradeNote]);
                         $this->warn('Calificación que no pasa al Kardex (cancelada, próxima o sin actividad)', $row['number'], $row);
                     }
+                }
+
+                // Una sola clase por hora: se queda la del sistema (con la calificación del Excel, si traía).
+                if ($existingId !== null) {
+                    $this->skip('Ya tenía clase en el sistema a esa hora (se queda la del sistema)', $row['number'], $row);
+
+                    continue;
                 }
 
                 // Próxima clase: ocupa su lugar en el aula del panel de su teacher.
@@ -393,13 +398,10 @@ final class ImportAgendaHistory
                 $online && $this->count('en línea');
             }
 
-            if ($bookings === []) {
-                continue;
-            }
             DB::table('bookings')->insert($bookings);
             if ($entries !== []) {
                 $ids = DB::table('bookings')->where('school_id', $schoolId)->whereIn('import_ref', array_keys($entries))->pluck('id', 'import_ref');
-                DB::table('kardex_entries')->insert(array_map(fn (string $ref, array $entry) => [...$entry, 'booking_id' => $ids[$ref]], array_keys($entries), $entries));
+                DB::table('kardex_entries')->insert(array_map(fn (string $ref, array $entry) => [...$entry, 'booking_id' => $entry['booking_id'] ?? $ids[$ref]], array_keys($entries), $entries));
                 $this->count('calificaciones', count($entries));
             }
         }

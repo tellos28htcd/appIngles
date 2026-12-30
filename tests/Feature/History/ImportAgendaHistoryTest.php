@@ -195,23 +195,32 @@ class ImportAgendaHistoryTest extends TestCase
         $this->assertSame(['Santiago'], $result['teachers']);
     }
 
-    public function test_existing_bookings_are_kept(): void
+    public function test_only_the_system_booking_stays_when_both_have_the_same_hour(): void
     {
         $slot = fn (string $time) => ScheduleSlot::withoutGlobalScope('school')->where('starts_at', $time)->value('id');
         $past = Booking::create(['school_id' => $this->school->id, 'student_id' => $this->ana->id, 'date' => '2026-03-02', 'schedule_slot_id' => $slot('09:00:00'),
             'kind' => BookingKind::Session, 'modality' => ClubModality::InPerson, 'teacher_id' => $this->melissa->id, 'status' => BookingStatus::Booked]);
         $upcoming = $past->replicate()->fill(['date' => '2026-07-27', 'schedule_slot_id' => $slot('12:00:00')]);
         $upcoming->save();
+        $cancelled = $past->replicate()->fill(['date' => '2026-03-03', 'status' => BookingStatus::Cancelled]);
+        $cancelled->save();
         $before = Booking::withoutGlobalScope('school')->orderBy('id')->get()->toArray();
 
-        $this->import([
+        $rows = [
             ['2026-03-02', 9, 1, 'MELISSA', 1, 'P', 'ANA LOPEZ PEÑA', 1, 1, 1, 'F', ''],
+            ['2026-03-03', 9, 1, 'MELISSA', 1, 'P', 'ANA LOPEZ PEÑA', 1, 1, 2, '', ''],
             ['2026-07-27', 12, 1, 'MELISSA', 1, 'P', 'ANA LOPEZ PEÑA', 1, 1, 2, '', ''],
-        ]);
+        ];
+        $this->import($rows);
+        $this->import($rows);
 
-        // La pasada entra como adicional; la próxima no se duplica.
-        $this->assertSame($before, Booking::withoutGlobalScope('school')->whereNull('import_ref')->orderBy('id')->get()->toArray());
-        $this->assertSame(['2026-03-02'], Booking::withoutGlobalScope('school')->whereNotNull('import_ref')->get()->map(fn (Booking $booking) => $booking->date->toDateString())->all());
+        // Nada nuevo en la Agenda y lo del sistema sin cambios; la calificación del Excel pasa a la clase del sistema, una sola vez.
+        $this->assertSame($before, Booking::withoutGlobalScope('school')->orderBy('id')->get()->toArray());
+        $this->assertSame([$past->id], KardexEntry::withoutGlobalScope('school')->pluck('booking_id')->all());
+
+        // La de una clase cancelada en el Excel no va al Kardex: queda anotada en la del sistema.
+        $this->import([['2026-03-03', 9, 2, 'MELISSA', 1, 'P', 'ANA LOPEZ PEÑA', 1, 1, 2, 'A', '']]);
+        $this->assertSame(['Calificación en el Excel: A', 1], [$cancelled->refresh()->history_note, KardexEntry::withoutGlobalScope('school')->count()]);
     }
 
     public function test_reserved_hours_go_to_the_coordinator_hours_and_not_to_the_agenda(): void

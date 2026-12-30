@@ -255,7 +255,9 @@ sistema, no avisa a nadie y se puede volver a correr (cada renglón lleva `impor
 - **Alumno por nombre** (sin acentos). Si no existe, se da de alta con la matrícula que sigue. `nombres.json` (fuera del
   repositorio): `aliases` (mal escritos => el del sistema), `ignore` (no son alumnos) y `withdrawn` (alta como baja).
 - **Asistencia**: 1 asistió; 2 cancelada ("Aviso para cancelar"); 0 cancelada ("No se presentó"). Desde `--cutoff`, el 1 entra
-  como Reservada; si el alumno ya tenía clase en el sistema a esa hora, no se duplica. En las pasadas sí entra, como adicional.
+  como Reservada.
+- **Una sola clase por hora**: si el alumno ya tenía clase en el sistema a esa hora (aunque esté cancelada), se queda la del sistema y
+  la del Excel no entra; su calificación pasa al Kardex ligada a la del sistema (`kardex_entries.import_ref`).
 - **Tipo**: P/O práctica (en línea con O o si lo dice la observación), C12/S12… club (`bookings.club_code`, sin club programado; en
   qué actividad iba queda en la observación), E presentación, SM mentoría especial, M entrega de material.
 - **Observación** en `bookings.history_note`: se ve en el listado del día (solo el personal). Ahí queda también la calificación de
