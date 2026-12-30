@@ -33,6 +33,7 @@ use App\Livewire\Settings\ClassroomIndex;
 use App\Livewire\Settings\HolidayIndex;
 use App\Livewire\Settings\MySchool;
 use App\Livewire\Settings\PaymentMethodIndex;
+use App\Livewire\Students\MyTechnicalSheet;
 use App\Livewire\Students\StudentEditor;
 use App\Livewire\Students\StudentImport;
 use App\Livewire\Students\StudentIndex;
@@ -74,6 +75,7 @@ Route::middleware(['auth', 'auth.session', 'active', 'menu.access'])->group(func
 
     Route::livewire('/kardex/calificaciones', GradesDay::class)->name('kardex.grades');
     Route::livewire('/mi-kardex', MyKardex::class)->name('my-kardex.index');
+    Route::livewire('/mi-ficha-tecnica', MyTechnicalSheet::class)->name('my-sheet.index');
     Route::livewire('/mis-mensajes', MyMessages::class)->name('messages.index');
 
     Route::livewire('/escuelas', SchoolIndex::class)->name('schools.index');

@@ -53,6 +53,7 @@ class MenuSeeder extends Seeder
         ]],
         'student-portal' => ['Mi aprendizaje', 'book', null, MenuItemStatus::Active, [
             'student-portal-progress' => ['Mi avance', null, 'my-kardex.index', MenuItemStatus::Active],
+            'student-portal-sheet' => ['Ficha técnica', null, 'my-sheet.index', MenuItemStatus::Active],
             'student-portal-book-class' => ['Agendar', null, 'my-agenda.index', MenuItemStatus::Active],
             'student-portal-book-club' => ['Agendar club', null, 'my-agenda.clubs', MenuItemStatus::Active],
             'student-portal-account' => ['Mi estado de cuenta', null, null, MenuItemStatus::ComingSoon],
@@ -108,7 +109,7 @@ class MenuSeeder extends Seeder
             'billing-statements', 'billing-payments',
         ],
         Role::GUARDIAN => ['dashboard', 'my-students-progress', 'my-students-account'],
-        Role::STUDENT => ['dashboard', 'student-portal-progress', 'student-portal-book-class', 'student-portal-book-club', 'student-portal-account'],
+        Role::STUDENT => ['dashboard', 'student-portal-progress', 'student-portal-sheet', 'student-portal-book-class', 'student-portal-book-club', 'student-portal-account'],
     ];
 
     private const EXCLUSIVE = ['platform', 'my-students', 'student-portal'];

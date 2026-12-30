@@ -33,6 +33,13 @@ class StudentPolicy
         return $this->view($actor, $student) || ($student->user_id !== null && $actor->id === $student->user_id);
     }
 
+    /** "Ficha técnica": cada alumno ve la suya. */
+    public function viewOwnSheet(User $actor): bool
+    {
+        return $actor->school_id !== null && $actor->loadMissing('role')->role?->slug === Role::STUDENT
+            && Navigation::allows($actor, 'my-sheet.index');
+    }
+
     public function create(User $actor): bool
     {
         return $this->viewAny($actor) && in_array($actor->loadMissing('role')->role?->slug, self::MANAGER_ROLES, true);
