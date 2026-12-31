@@ -148,6 +148,17 @@ class GraduationSheetTest extends TestCase
         $this->assertSame(4, preg_match_all('/\/Type \/Page\b/', $pdf->getContent()));
     }
 
+    public function test_the_no_column_shows_the_lesson_number_only_when_the_activity_is_graded(): void
+    {
+        $this->graded('1-1', 4, '2026-05-02', 'B', $this->teacher);
+        $this->actingAs($this->admin);
+
+        $html = preg_replace(['/<!--.*?-->/s', '/\s+/'], ['', ' '], Livewire::test(StudentGraduation::class, ['student' => $this->student])->html());
+
+        $this->assertMatchesRegularExpression('/<td[^>]*>1<\/td> ?<td[^>]*>02\/05\/2026<\/td>/', $html);
+        $this->assertSame(1, preg_match_all('/<td[^>]*>\d{1,2}<\/td>/', $html));
+    }
+
     public function test_only_staff_of_the_same_school_can_see_it(): void
     {
         $student = $this->user(Role::STUDENT, $this->school);

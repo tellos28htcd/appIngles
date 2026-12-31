@@ -7,7 +7,7 @@ consultan expedientes de su escuela. Muestra los 3 niveles y se exporta a PDF (c
   (`resources/views/students/graduation`) sirven para la pantalla y el PDF (dompdf, `StudentGraduationPdfController`).
 - **DATE** = fecha de la clase calificada; **MNT** = primeros 4 caracteres de la CURP del teacher; **GRADE** = la letra. Si se
   calificó varias veces, la más reciente. Sin calificar, en blanco.
-- **NO** (Worksheet y Written Performance): en blanco, el sistema no guarda ese número.
+- **NO** (Worksheet y Written Performance): número de la lección, solo si la actividad está calificada.
 - **CP 1-7 / CP 8-14**, Written Performance: solo el texto DIRECT P. / CON. EXP., sin fecha.
 - **Experiences**: clubs a los que asistió, por fecha, en los renglones de su tipo (letras de la abreviatura del club): nivel 1, 2, 3 y
   la segunda hoja. Los que no caben no se muestran.

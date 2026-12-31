@@ -64,7 +64,8 @@
                             <td rowspan="2" class="{{ $in }}">{{ $cells[$activity]['date'] }}</td><td rowspan="2" class="{{ $end }}">{{ $cells[$activity]['mnt'] }}</td>
                         @endforeach
                         @foreach ([4, 5, 6, 7] as $activity)
-                            @if ($activity % 2 === 0)<td rowspan="2" class="{{ $in }}"></td>@endif
+                            {{-- NO = número de la lección, cuando la actividad ya está calificada. --}}
+                            @if ($activity % 2 === 0)<td rowspan="2" class="{{ $in }}">{{ $cells[$activity]['date'] ? $row['number'] : '' }}</td>@endif
                             <td rowspan="2" class="{{ $in }}">{{ $cells[$activity]['date'] }}</td><td rowspan="2" class="{{ $in }} gs-ink">{{ $cells[$activity]['grade'] }}</td><td rowspan="2" class="{{ $end }}">{{ $cells[$activity]['mnt'] }}</td>
                         @endforeach
                     @elseif ($row['type'] === 'checkpoint')
