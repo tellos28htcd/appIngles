@@ -186,10 +186,25 @@ class GraduationSheetTest extends TestCase
         $path = $this->school->fresh()->document_logo_path;
         Storage::disk('public')->assertExists($path);
         $this->assertNull($this->school->fresh()->logo_path);
-        $this->get(route('students.graduation', $this->student))->assertSee($path);
+        $this->get(route('students.graduation', $this->student))->assertSee($this->school->fresh()->documentLogoImage(), false);
 
         Livewire::test(MySchool::class)->set('form.remove_document_logo', true)->call('save')->assertHasNoErrors();
         $this->assertNull($this->school->fresh()->document_logo_path);
         Storage::disk('public')->assertMissing($path);
+    }
+
+    public function test_the_screen_embeds_the_logo_and_falls_back_to_the_school_logo(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('logo.png', UploadedFile::fake()->image('logo.png', 40, 10)->getContent());
+        $image = 'data:image/png;base64,'.base64_encode(Storage::disk('public')->get('logo.png'));
+        $this->actingAs($this->admin);
+
+        // El archivo del logo para documentos ya no existe: se usa el de la escuela, incrustado.
+        $this->school->update(['document_logo_path' => 'no-existe.png', 'logo_path' => 'logo.png']);
+        Livewire::test(StudentGraduation::class, ['student' => $this->student])->assertSeeHtml('src="'.$image.'"');
+
+        $this->school->update(['document_logo_path' => null, 'logo_path' => null]);
+        $this->assertNull($this->school->fresh()->documentLogoImage());
     }
 }

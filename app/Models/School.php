@@ -213,6 +213,15 @@ class School extends Model
         return $this->document_logo_path ? Storage::disk('public')->url($this->document_logo_path) : $this->logoUrl();
     }
 
+    /** El mismo logo incrustado (data URI): se ve en la pantalla y en el PDF aunque cambie el dominio o falte el enlace de storage. */
+    public function documentLogoImage(): ?string
+    {
+        $disk = Storage::disk('public');
+        $path = collect([$this->document_logo_path, $this->logo_path])->first(fn (?string $path) => $path && $disk->exists($path));
+
+        return $path ? 'data:'.$disk->mimeType($path).';base64,'.base64_encode($disk->get($path)) : null;
+    }
+
     public function logoUrl(): ?string
     {
         return $this->logo_path ? Storage::disk('public')->url($this->logo_path) : null;

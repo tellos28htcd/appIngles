@@ -30,7 +30,7 @@ class StudentGraduation extends Component
             'student' => $student,
             'sheet' => $sheet->for($student),
             'photo' => $student->hasPhoto() ? route('student-photos.show', $student) : null,
-            'logo' => $student->school->documentLogoUrl(),
+            'logo' => $student->school->documentLogoImage(),
             'brandName' => $student->school->name,
         ])->title(__('students.graduation.title'));
     }

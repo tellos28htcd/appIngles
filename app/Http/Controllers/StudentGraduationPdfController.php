@@ -27,8 +27,8 @@ class StudentGraduationPdfController extends Controller
         $pdf = new Dompdf($options);
         $pdf->loadHtml(view('students.graduation.pdf', [
             'sheet' => $sheet->for($student),
-            'photo' => $this->image('local', $student->photo_path),
-            'logo' => $this->image('public', $student->school->document_logo_path ?? $student->school->logo_path),
+            'photo' => $this->photo($student),
+            'logo' => $student->school->documentLogoImage(),
             'brandName' => $student->school->name,
         ])->render(), 'UTF-8');
         $pdf->setPaper('letter', 'landscape');
@@ -41,13 +41,12 @@ class StudentGraduationPdfController extends Controller
         ]);
     }
 
-    /** Imagen incrustada en el documento (el PDF no lee archivos ni direcciones). */
-    private function image(string $disk, ?string $path): ?string
+    /** Foto incrustada en el documento (el PDF no lee archivos ni direcciones). */
+    private function photo(Student $student): ?string
     {
-        if (! $path || ! Storage::disk($disk)->exists($path)) {
-            return null;
-        }
+        $disk = Storage::disk('local');
 
-        return 'data:'.Storage::disk($disk)->mimeType($path).';base64,'.base64_encode(Storage::disk($disk)->get($path));
+        return $student->photo_path && $disk->exists($student->photo_path)
+            ? 'data:'.$disk->mimeType($student->photo_path).';base64,'.base64_encode($disk->get($student->photo_path)) : null;
     }
 }
