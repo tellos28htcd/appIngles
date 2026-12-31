@@ -340,6 +340,7 @@ return [
         'back' => 'Volver',
         'view' => 'Ver expediente de :name',
         'view_short' => 'Ver expediente',
+        'academic_sheet' => 'Ficha Académica de :name',
         'graduation' => 'Ficha graduación de :name',
         'edit' => 'Editar a :name',
         'edit_short' => 'Editar',

@@ -42,7 +42,7 @@ final class TechnicalSheet
 
     public function __construct(private readonly KardexService $kardex, private readonly AgendaService $agenda) {}
 
-    /** @return array{general: array<string, mixed>, practices: array<string, mixed>, books: list<array<string, mixed>>, clubs: array<string, mixed>} */
+    /** @return array{general: array<string, mixed>, practices: array<string, mixed>, progress: array<string, mixed>, books: list<array<string, mixed>>, clubs: array<string, mixed>} */
     public function for(Student $student): array
     {
         $school = School::findOrFail($student->school_id);
@@ -52,11 +52,14 @@ final class TechnicalSheet
         $startsOn = $this->day($student->course_starts_on ?? $student->firstEnrollment()?->starts_on);
         $endsOn = $this->day($student->courseEndsOn());
         $books = Book::withoutGlobalScope('school')->where('school_id', $school->id)->where('is_active', true)->orderBy('level')->get();
+        $path = new ProgressPath($school);
+        $done = $this->doneSteps($student, $path);
 
         return [
             'general' => $this->general($student, $startsOn, $endsOn, $today),
             'practices' => $this->practices($student, $startsOn, $endsOn, $today),
-            'books' => $this->books($student, $school, $books, $startsOn, $today),
+            'progress' => $this->progress($student, $path, $done),
+            'books' => $this->books($student, $path, $done, $books, $startsOn, $today),
             'clubs' => $this->clubs($student, $books),
         ];
     }
@@ -75,6 +78,24 @@ final class TechnicalSheet
             'last_attended_on' => $lastAttended,
             'days_without_coming' => $lastAttended !== null ? max(0, (int) $lastAttended->diffInDays($today)) : null,
             'absence_days' => $student->absenceDaysTotal(),
+        ];
+    }
+
+    /**
+     * Actividades de toda la ruta: hechas, total, las hechas desde donde empezó su curso y la última que hizo.
+     *
+     * @param  array<int, true>  $done
+     * @return array{done: int, total: int, done_in_course: int, last: ?string}
+     */
+    private function progress(Student $student, ProgressPath $path, array $done): array
+    {
+        $start = $this->agenda->startIndex($student, $path);
+
+        return [
+            'done' => count($done),
+            'total' => $path->steps()->count(),
+            'done_in_course' => count(array_filter(array_keys($done), fn (int $index) => $index >= $start)),
+            'last' => $done === [] ? null : $path->steps()[array_key_last($done)]['label'],
         ];
     }
 
@@ -114,13 +135,12 @@ final class TechnicalSheet
      * Avance por libro: lecciones terminadas (verde) o la actividad en la que va, el tiempo que debería llevar (línea
      * amarilla, en pausa durante sus ausencias) y la fecha real contra la proyectada.
      *
+     * @param  array<int, true>  $done
      * @param  Collection<int, Book>  $books
      * @return list<array<string, mixed>>
      */
-    private function books(Student $student, School $school, Collection $books, ?CarbonImmutable $startsOn, CarbonImmutable $today): array
+    private function books(Student $student, ProgressPath $path, array $done, Collection $books, ?CarbonImmutable $startsOn, CarbonImmutable $today): array
     {
-        $path = new ProgressPath($school);
-        $done = $this->doneSteps($student, $path);
         $lessons = Lesson::withoutGlobalScope('school')->whereIn('book_id', $books->modelKeys())->where('is_active', true)
             ->orderBy('sort_order')->orderBy('number')->get()->groupBy('book_id');
         $graded = KardexEntry::withoutGlobalScope('school')->where('student_id', $student->id)->where('kind', BookingKind::Session)->where('is_pending', false)
@@ -219,7 +239,7 @@ final class TechnicalSheet
     }
 
     /** Días del curso transcurridos hasta hoy, sin contar los días de ausencia que ya pasaron. */
-    private function activeDays(Student $student, CarbonImmutable $startsOn, CarbonImmutable $today): int
+    public function activeDays(Student $student, CarbonImmutable $startsOn, CarbonImmutable $today): int
     {
         $paused = $student->absences->sum(function (StudentAbsence $absence) use ($startsOn, $today): int {
             $from = $this->day($absence->starts_on)->max($startsOn);

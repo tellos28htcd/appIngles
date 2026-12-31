@@ -35,6 +35,7 @@ use App\Livewire\Settings\HolidayIndex;
 use App\Livewire\Settings\MySchool;
 use App\Livewire\Settings\PaymentMethodIndex;
 use App\Livewire\Students\MyTechnicalSheet;
+use App\Livewire\Students\StudentAcademicSheet;
 use App\Livewire\Students\StudentEditor;
 use App\Livewire\Students\StudentGraduation;
 use App\Livewire\Students\StudentImport;
@@ -120,6 +121,7 @@ Route::middleware(['auth', 'auth.session', 'active', 'menu.access'])->group(func
     Route::livewire('/alumnos/{student}', StudentShow::class)->name('students.show');
     Route::livewire('/alumnos/{student}/ficha-graduacion', StudentGraduation::class)->name('students.graduation');
     Route::get('/alumnos/{student}/ficha-graduacion/pdf', StudentGraduationPdfController::class)->name('students.graduation-pdf');
+    Route::livewire('/alumnos/{student}/ficha-academica', StudentAcademicSheet::class)->name('students.academic-sheet');
     Route::livewire('/alumnos/{student}/editar', StudentEditor::class)->name('students.edit');
     Route::get('/alumnos/{student}/ausencias/{absence}/imprimir', StudentAbsencePrintController::class)->name('students.absence-print');
     Route::livewire('/tutores', GuardianIndex::class)->name('guardians.index');

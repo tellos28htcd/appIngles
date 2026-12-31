@@ -50,6 +50,12 @@ class StudentPolicy
         return $this->create($actor) && $actor->school_id === $student->school_id;
     }
 
+    /** Los datos de pago de la Ficha Académica: solo quien administra expedientes. */
+    public function viewPayments(User $actor, Student $student): bool
+    {
+        return $this->update($actor, $student);
+    }
+
     public function sendAccess(User $actor, Student $student): bool
     {
         return $this->update($actor, $student) && $student->canReceiveAccess();

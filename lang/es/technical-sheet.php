@@ -26,6 +26,7 @@ return [
     'practices_hint' => 'Incluye clubs. Cada reservación cuenta como una hora.',
     'type' => 'Tipo',
     'year' => 'Año',
+    'total' => 'Total',
     'months' => ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
     'rows' => ['attended' => 'Efectivas', 'cancelled' => 'Canceladas', 'absent' => 'No asistió'],
 
@@ -42,6 +43,7 @@ return [
     'progress_done' => 'Lección terminada',
     'progress_activity' => 'Número: última actividad de la lección',
     'progress_time' => 'Donde deberías ir hoy (se detiene en tus ausencias)',
+    'progress_time_staff' => 'Donde debería ir hoy (se detiene en sus ausencias)',
     'percent' => '% avance',
     'lesson_done' => 'Lección :number terminada',
     'lesson_activity' => 'Lección :number, actividad :activity',
@@ -49,6 +51,7 @@ return [
     'clubs' => 'Clubs',
     'club' => 'Club',
     'clubs_total' => 'Asististe a :count en total',
+    'clubs_total_staff' => 'Asistió a :count en total',
     'required' => 'Debe',
     'attended' => 'Asistió',
     'club_progress' => 'Progreso',
