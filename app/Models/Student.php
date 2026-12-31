@@ -188,16 +188,18 @@ class Student extends Model
     }
 
     /**
-     * Fecha desde la que se cuenta el fin del curso: la fecha de contrato o la de entrega de material
-     * de la primera ficha, según "Mi escuela".
+     * Fecha desde la que se cuenta el fin del curso: la fecha de contrato, la de entrega de material
+     * de la primera ficha o la de inicio del curso, según "Mi escuela".
      */
     public function courseBaseDate(): ?Carbon
     {
         $enrollment = $this->firstEnrollment();
 
-        $date = $this->school?->course_end_from === CourseEndFrom::MaterialDelivery
-            ? $enrollment?->material_delivered_on
-            : $enrollment?->registered_on;
+        $date = match ($this->school?->course_end_from) {
+            CourseEndFrom::MaterialDelivery => $enrollment?->material_delivered_on,
+            CourseEndFrom::CourseStart => $this->course_starts_on ?? $enrollment?->starts_on,
+            default => $enrollment?->registered_on,
+        };
 
         return $date?->copy();
     }
@@ -217,7 +219,7 @@ class Student extends Model
     }
 
     /**
-     * Fin del curso: fecha base (contrato o entrega de material, según Mi escuela) + 365 días
+     * Fin del curso: fecha base (contrato, entrega de material o inicio, según Mi escuela) + 365 días
      * + los días de los movimientos del plazo (reinscripción, extensión, ajuste, mensualidad abierta)
      * + los días de las solicitudes de ausencia.
      */

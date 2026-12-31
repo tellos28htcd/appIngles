@@ -62,6 +62,11 @@ class SchoolForm extends Form
 
     public bool $remove_logo = false;
 
+    /** @var UploadedFile|null Logo para documentos (sobre las bandas de color). */
+    public $document_logo = null;
+
+    public bool $remove_document_logo = false;
+
     public ?int $session_capacity = null;
 
     public string $timezone = 'America/Mexico_City';
@@ -80,7 +85,7 @@ class SchoolForm extends Form
 
     public string $self_booking = 'disabled';
 
-    /** Fecha de la ficha desde la que se cuenta el fin del curso: contract | material. */
+    /** Fecha de la ficha desde la que se cuenta el fin del curso: contract | material | start. */
     public string $course_end_from = 'contract';
 
     public string $max_sessions_scope = 'student';
@@ -213,6 +218,7 @@ class SchoolForm extends Form
             'brand_primary' => $hex,
             'brand_accent' => $hex,
             'logo' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:1024', new RealImage],
+            'document_logo' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:1024', new RealImage],
             'session_capacity' => ['required', 'integer', 'min:1', 'max:'.School::MAX_SESSION_CAPACITY],
             'timezone' => ['required', Rule::in(DateTimeZone::listIdentifiers(DateTimeZone::PER_COUNTRY, 'MX'))],
             'currency' => ['required', Rule::in(['MXN', 'USD'])],
@@ -274,7 +280,8 @@ class SchoolForm extends Form
 
         $data = $this->validate();
         $logo = $data['logo'] ?? null;
-        unset($data['logo']);
+        $documentLogo = $data['document_logo'] ?? null;
+        unset($data['logo'], $data['document_logo']);
 
         $data = array_map(fn ($value) => $value === '' ? null : $value, $data);
 
@@ -292,27 +299,28 @@ class SchoolForm extends Form
             return $school;
         });
 
-        $this->syncLogo($school, $logo);
+        $this->syncLogo($school, 'logo_path', $logo, $this->remove_logo);
+        $this->syncLogo($school, 'document_logo_path', $documentLogo, $this->remove_document_logo);
         $this->setSchool($school->refresh());
-        $this->reset('logo', 'remove_logo');
+        $this->reset('logo', 'remove_logo', 'document_logo', 'remove_document_logo');
 
         return $school;
     }
 
-    private function syncLogo(School $school, ?UploadedFile $logo): void
+    private function syncLogo(School $school, string $column, ?UploadedFile $logo, bool $remove): void
     {
-        if (! $logo && ! $this->remove_logo) {
+        if (! $logo && ! $remove) {
             return;
         }
 
-        $previous = $school->logo_path;
+        $previous = $school->{$column};
         $path = $logo?->storeAs(
             "schools/{$school->id}",
-            'logo-'.Str::lower(Str::random(12)).'.'.Str::lower($logo->extension()),
+            ($column === 'logo_path' ? 'logo-' : 'logo-documentos-').Str::lower(Str::random(12)).'.'.Str::lower($logo->extension()),
             'public',
         );
 
-        $school->update(['logo_path' => $path ?: null]);
+        $school->update([$column => $path ?: null]);
 
         if ($previous) {
             Storage::disk('public')->delete($previous);

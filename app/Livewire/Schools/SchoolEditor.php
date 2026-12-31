@@ -89,6 +89,7 @@ class SchoolEditor extends Component
                 ->mapWithKeys(fn (string $zone) => [$zone => str_replace(['America/', '_'], ['', ' '], $zone)])
                 ->all(),
             'logoPreview' => $this->form->logo?->isPreviewable() ? $this->form->logo->temporaryUrl() : null,
+            'documentLogoPreview' => $this->form->document_logo?->isPreviewable() ? $this->form->document_logo->temporaryUrl() : null,
         ])->title(__(match (true) {
             $this->isOwnSchool() => 'schools.my_school_title',
             $editing => 'schools.edit_title',

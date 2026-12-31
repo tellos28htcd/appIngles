@@ -3,6 +3,7 @@
 use App\Http\Controllers\Agenda\WaitlistOfferResponseController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\StudentAbsencePrintController;
+use App\Http\Controllers\StudentGraduationPdfController;
 use App\Http\Controllers\StudentImportTemplateController;
 use App\Http\Controllers\StudentPhotoController;
 use App\Http\Controllers\TeacherPhotoController;
@@ -35,6 +36,7 @@ use App\Livewire\Settings\MySchool;
 use App\Livewire\Settings\PaymentMethodIndex;
 use App\Livewire\Students\MyTechnicalSheet;
 use App\Livewire\Students\StudentEditor;
+use App\Livewire\Students\StudentGraduation;
 use App\Livewire\Students\StudentImport;
 use App\Livewire\Students\StudentIndex;
 use App\Livewire\Students\StudentShow;
@@ -116,6 +118,8 @@ Route::middleware(['auth', 'auth.session', 'active', 'menu.access'])->group(func
     Route::livewire('/alumnos/importar', StudentImport::class)->name('students.import');
     Route::get('/alumnos/plantilla', StudentImportTemplateController::class)->name('students.template');
     Route::livewire('/alumnos/{student}', StudentShow::class)->name('students.show');
+    Route::livewire('/alumnos/{student}/ficha-graduacion', StudentGraduation::class)->name('students.graduation');
+    Route::get('/alumnos/{student}/ficha-graduacion/pdf', StudentGraduationPdfController::class)->name('students.graduation-pdf');
     Route::livewire('/alumnos/{student}/editar', StudentEditor::class)->name('students.edit');
     Route::get('/alumnos/{student}/ausencias/{absence}/imprimir', StudentAbsencePrintController::class)->name('students.absence-print');
     Route::livewire('/tutores', GuardianIndex::class)->name('guardians.index');

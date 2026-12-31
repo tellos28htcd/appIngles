@@ -146,6 +146,7 @@ return [
         'curp' => 'CURP',
         'legal_name' => 'Razón social',
         'logo_path' => 'Logotipo',
+        'document_logo_path' => 'Logo para documentos',
         'photo_path' => 'Foto',
         'brand_primary' => 'Color principal',
         'brand_accent' => 'Color de acento',

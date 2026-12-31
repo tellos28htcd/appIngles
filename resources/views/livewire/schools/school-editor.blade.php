@@ -82,6 +82,36 @@
                     @enderror
                 </div>
 
+                <div class="flex flex-col gap-2">
+                    <span class="text-sm font-semibold text-ink-900">{{ __('schools.fields.document_logo') }}</span>
+                    <div class="flex flex-wrap items-center gap-4">
+                        <div class="flex h-16 min-w-16 items-center justify-center rounded-lg border border-line bg-ink-900 p-2">
+                            @if ($documentLogoPreview)
+                                <img src="{{ $documentLogoPreview }}" alt="" class="h-12 w-auto object-contain">
+                            @elseif ($form->school?->document_logo_path && ! $form->remove_document_logo)
+                                <img src="{{ $form->school->documentLogoUrl() }}" alt="" class="h-12 w-auto object-contain">
+                            @else
+                                <x-ui.icon name="building" class="size-7 text-ink-400" />
+                            @endif
+                        </div>
+                        <div class="flex flex-col gap-2">
+                            <input type="file" wire:model="form.document_logo" accept="image/png,image/jpeg,image/webp" id="form-document-logo"
+                                   aria-describedby="form-document-logo-hint"
+                                   class="text-sm text-ink-700 file:mr-3 file:h-10 file:cursor-pointer file:rounded-[10px] file:border-0 file:bg-primary-50 file:px-4 file:font-bold file:text-primary-700 hover:file:bg-primary-100">
+                            <span wire:loading wire:target="form.document_logo" class="text-[13px] text-ink-500">{{ __('access.reset.submitting') }}</span>
+                            @if ($form->school?->document_logo_path && ! $form->document_logo)
+                                <label class="flex items-center gap-2 text-sm text-ink-700">
+                                    <input type="checkbox" wire:model.live="form.remove_document_logo" class="size-4 accent-primary-600">{{ __('schools.fields.logo_remove') }}
+                                </label>
+                            @endif
+                        </div>
+                    </div>
+                    <p id="form-document-logo-hint" class="text-[13px] text-ink-500">{{ __('schools.fields.document_logo_hint') }}</p>
+                    @error('form.document_logo')
+                        <p class="flex items-start gap-1.5 text-[13px] font-medium text-danger-700"><x-ui.icon name="alert" class="mt-px size-4" />{{ $message }}</p>
+                    @enderror
+                </div>
+
                 <div class="grid gap-4 sm:grid-cols-2">
                     @foreach (['brand_primary', 'brand_accent'] as $color)
                         <div class="flex flex-col gap-2">

@@ -26,7 +26,7 @@ use Illuminate\Support\Str;
     'street', 'exterior_number', 'interior_number', 'neighborhood', 'postal_code', 'state_id', 'municipality_id',
     'phone', 'rfc', 'legal_name',
     'last_folio_series_a', 'last_folio_series_b',
-    'logo_path', 'brand_primary', 'brand_accent',
+    'logo_path', 'document_logo_path', 'brand_primary', 'brand_accent',
     'session_capacity', 'timezone', 'currency',
     'works_sundays', 'schedules_classrooms', 'books_without_classroom', 'hybrid_clubs', 'requires_progress',
     'course_end_from', 'self_booking', 'max_sessions_scope', 'max_sessions', 'max_clubs', 'mentoring_capacity', 'material_capacity', 'material_counts_as_practice', 'online_club_capacity', 'failed_activity_policy', 'club_min_lesson_number', 'access_expiry_days', 'waitlist_offer_minutes',
@@ -205,6 +205,12 @@ class School extends Model
         $firstWord = Str::of(Str::ascii($name))->upper()->explode(' ')->first(fn (string $word) => trim($word) !== '') ?? '';
 
         return Str::of((string) preg_replace('/[^A-Z]/', '', $firstWord))->padRight(4, 'X')->substr(0, 4)->toString();
+    }
+
+    /** Logo sobre las bandas de color de los documentos; sin él, el de la escuela. */
+    public function documentLogoUrl(): ?string
+    {
+        return $this->document_logo_path ? Storage::disk('public')->url($this->document_logo_path) : $this->logoUrl();
     }
 
     public function logoUrl(): ?string

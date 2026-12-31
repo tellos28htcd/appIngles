@@ -83,6 +83,10 @@
                                    aria-label="{{ __('students.actions.view', ['name' => $student->fullName()]) }}" title="{{ __('students.actions.view_short') }}">
                                     <x-ui.icon name="eye" class="size-4" />
                                 </a>
+                                <a href="{{ route('students.graduation', $student) }}" wire:navigate class="{{ $button }} text-ink-700 hover:bg-surface-2"
+                                   aria-label="{{ __('students.actions.graduation', ['name' => $student->fullName()]) }}" title="{{ __('students.graduation.title') }}">
+                                    <x-ui.icon name="graduation" class="size-4" />
+                                </a>
                                 @can('update', $student)
                                     <a href="{{ route('students.edit', $student) }}" wire:navigate class="{{ $button }} text-primary-700 hover:bg-primary-50"
                                        aria-label="{{ __('students.actions.edit', ['name' => $student->fullName()]) }}" title="{{ __('students.actions.edit_short') }}">

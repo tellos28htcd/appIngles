@@ -7,6 +7,7 @@ enum CourseEndFrom: string
 {
     case Contract = 'contract';
     case MaterialDelivery = 'material';
+    case CourseStart = 'start';
 
     public function label(): string
     {

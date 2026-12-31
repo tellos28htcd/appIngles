@@ -326,6 +326,11 @@ return [
         'confirm_delete_body' => 'Se quitará de todos sus alumnos. Un tutor con acceso al sistema no se puede eliminar.',
     ],
 
+    'graduation' => [
+        'title' => 'Ficha graduación',
+        'export' => 'Exportar PDF',
+    ],
+
     'actions' => [
         'save' => 'Guardar alumno',
         'save_enrollment' => 'Guardar inscripción',
@@ -335,6 +340,7 @@ return [
         'back' => 'Volver',
         'view' => 'Ver expediente de :name',
         'view_short' => 'Ver expediente',
+        'graduation' => 'Ficha graduación de :name',
         'edit' => 'Editar a :name',
         'edit_short' => 'Editar',
         'delete' => 'Eliminar a :name',

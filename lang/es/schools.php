@@ -76,6 +76,8 @@ return [
         'logo' => 'Logo',
         'logo_hint' => 'PNG, JPG o WebP, máximo 1 MB. Fondo transparente de preferencia.',
         'logo_remove' => 'Quitar logo',
+        'document_logo' => 'Logo para documentos',
+        'document_logo_hint' => 'El de la Ficha graduación, sobre fondos de color: PNG blanco con fondo transparente, máximo 1 MB. Sin él se usa el logo.',
         'brand_primary' => 'Color primario',
         'brand_accent' => 'Color de acento',
         'brand_accent_hint' => 'Opcional. Se usa solo para destacar (hoy, logros, novedades).',
@@ -155,6 +157,7 @@ return [
     'course_end_from' => [
         'contract' => 'Fecha de contrato',
         'material' => 'Fecha de entrega de material',
+        'start' => 'Fecha de inicio',
     ],
 
     'self_booking' => [
